@@ -410,64 +410,40 @@ def test__cuda_step_sphere():
     npt.assert_allclose(positions[[0, 1, 3], 0], [0.5, -0.5, -0.5], atol=1e-9)
 
 
-def test__fill_circle():
-    radius = 5e-6
-    N = int(1e5)
-    points = simulations._fill_circle(N, radius)
-    npt.assert_equal(np.max(np.linalg.norm(points, axis=1)) < radius, True)
-    npt.assert_almost_equal(np.mean(points, axis=0), 0)
-    _, p = kstest((points.ravel() + radius) / radius, "uniform")
-    npt.assert_almost_equal(p, 0)
-
-
-def test__fill_sphere():
-    radius = 5e-6
-    N = int(1e5)
-    points = simulations._fill_sphere(N, radius)
-    npt.assert_equal(np.max(np.linalg.norm(points, axis=1)) < radius, True)
-    npt.assert_almost_equal(np.mean(points, axis=0), 0)
-    _, p = kstest((points.ravel() + radius) / radius, "uniform")
-    npt.assert_almost_equal(p, 0)
-
-
 def test__fill_ellipsoid():
-    N = int(1e5)
-    a = 10e-6
-    b = 2e-6
-    c = 5e-6
-    semiaxes = np.array([a, b, c])
-    points = simulations._fill_ellipsoid(N, semiaxes)
-    npt.assert_equal(np.all(np.max(points, axis=0) < [a, b, c]), True)
-    npt.assert_equal(np.all(np.min(points, axis=0) > [-a, -b, -c]), True)
-    npt.assert_almost_equal(np.mean(points, axis=0), 0)
-    for i, r in enumerate([a, b, c]):
-        _, p = kstest((points[:, i].ravel() + r) / r, "uniform")
-        npt.assert_almost_equal(p, 0)
+    # In the ellipsoid frame, u = r / semiaxes is uniform in the unit ball, so
+    # |u|^3 and the components of u / |u| are uniform
+    semiaxes = np.array([10e-6, 2e-6, 5e-6])
+    R = utils.vec2vec_rotmat(np.array([1.0, 0, 0]), np.array([1.0, 1, 1]) / 3**0.5)
+    positions = simulations._fill_ellipsoid(int(1e5), semiaxes, R, SEED)
+    u = positions @ R / semiaxes
+    norms = np.linalg.norm(u, axis=1)
+    npt.assert_equal(np.all(norms < 1), True)
+    npt.assert_array_less(1e-3, kstest(norms**3, "uniform").pvalue)
+    for i in range(3):
+        npt.assert_array_less(1e-3, kstest((u[:, i] / norms + 1) / 2, "uniform").pvalue)
+    npt.assert_equal(
+        simulations._fill_ellipsoid(int(1e5), semiaxes, R, SEED, cuda_bs=32),
+        positions,
+    )
 
 
-def test__initial_positions_cylinder():
-    N = int(1e3)
-    r = 5e-6
-    v = np.array([1.0, 0, 0])
-    k = np.array([0, 1.0, 0])
-    R = utils.vec2vec_rotmat(v, k)
-    pos = simulations._initial_positions_cylinder(N, r, R)
-    R_inv = np.linalg.inv(R)
-    npt.assert_almost_equal(pos[:, 1], np.zeros(N))
-    npt.assert_almost_equal(np.matmul(R_inv, pos.T)[0], np.zeros(N))
-
-
-def test__initial_positions_ellipsoid():
-    N = int(1e3)
-    r = 5e-6
-    v = np.array([1.0, 0, 0])
-    k = np.array([0, 1.0, 0])
-    R = utils.vec2vec_rotmat(v, k)
-    semiaxes = np.array([r, r, 1e-22])
-    pos = simulations._initial_positions_ellipsoid(N, semiaxes, R)
-    R_inv = np.linalg.inv(R)
-    npt.assert_almost_equal(pos[:, 2], np.zeros(N))
-    npt.assert_almost_equal(np.matmul(R_inv, pos.T)[2], np.zeros(N))
+def test__fill_ellipsoid_zero_semiaxis():
+    # With semiaxes (0, r, r), the positions are uniform in a disc, so the
+    # x-coordinate in the substrate frame is zero, and |u|^2 and the angle of u
+    # are uniform
+    radius = 5e-6
+    R = utils.vec2vec_rotmat(np.array([1.0, 0, 0]), np.array([0, 1.0, 1]) / 2**0.5)
+    positions = simulations._fill_ellipsoid(
+        int(1e5), np.array([0, radius, radius]), R, SEED
+    )
+    u = positions @ R / radius
+    npt.assert_allclose(u[:, 0], 0, atol=1e-12)
+    norms = np.linalg.norm(u, axis=1)
+    npt.assert_equal(np.all(norms < 1), True)
+    npt.assert_array_less(1e-3, kstest(norms**2, "uniform").pvalue)
+    angles = (np.arctan2(u[:, 2], u[:, 1]) + np.pi) / (2 * np.pi)
+    npt.assert_array_less(1e-3, kstest(angles, "uniform").pvalue)
 
 
 def test__fill_mesh():

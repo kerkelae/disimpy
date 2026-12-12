@@ -314,7 +314,16 @@ check.
   bounding volume hierarchy. Examine the memory per triangle and the scaling
   to large meshes.
 - [ ] Precompute the triangle data that the collision test uses.
-- [ ] Sample the initial positions on the GPU.
+- [x] Sample the initial positions on the GPU.
+  - Evidence: one Philox kernel samples the positions in the sphere, the
+    cylinder, and the ellipsoid by rejection (stream 2 of the counter). The
+    mesh already samples 'intra' and 'extra' on the GPU, and 'uniform' uses
+    `numpy.random.default_rng(seed)`. The global NumPy seed and Numba are not
+    in `simulations.py` any more. 10^6 positions: 0.13 to 0.19 s before,
+    0.003 to 0.006 s after. 10^7 positions: 1.2 to 1.8 s before, 0.04 to
+    0.05 s after. Benchmark against the result before: max |z| = 1.76. The
+    new tests check the uniform distribution and the independence of the
+    block size.
 - [x] Write the trajectories in chunks to the `.npy` file.
   - Evidence: the kernel writes the positions to a GPU buffer of at most
     256 MiB, and the host copies the buffer to a `.npy` file that

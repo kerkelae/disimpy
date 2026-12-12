@@ -6,7 +6,6 @@ import sys
 import time
 import warnings
 
-import numba
 import numpy as np
 from numba_cuda_mlir import cuda
 from numba_cuda_mlir.cuda import float64, int64, uint32, uint64
@@ -209,75 +208,45 @@ def _cuda_crossing(r0, step, d, normal, epsilon):
         r0[i] = intersection[i] + epsilon * normal[i]
 
 
-@numba.jit(nopython=True)
-def _set_seed(seed):
-    """Set the pseudorandom number generator seed for compiled functions."""
-    np.random.seed(seed)
+@cuda.jit()
+def _cuda_fill_ellipsoid(positions, semiaxes, R, seed):
+    """Kernel function for sampling positions inside an ellipsoid."""
+    thread_id = cuda.grid(1)
+    if thread_id >= positions.shape[0]:
+        return
+    r0 = cuda.local.array(3, float64)
+    n_round = 0
+    inside = False
+    while not inside:
+        a, b, c, d = _philox(thread_id, n_round, 0, 2, seed)
+        r0[0] = (2 * _uniform(a, b) - 1) * semiaxes[0]
+        r0[1] = (2 * _uniform(c, d) - 1) * semiaxes[1]
+        a, b, _, _ = _philox(thread_id, n_round, 1, 2, seed)
+        r0[2] = (2 * _uniform(a, b) - 1) * semiaxes[2]
+        s = 0.0
+        for i in range(3):
+            if semiaxes[i] > 0:  # A zero semiaxis gives a zero coordinate
+                s += (r0[i] / semiaxes[i]) ** 2
+        inside = s < 1
+        n_round += 1
+    _cuda_mat_mul(R, r0)
+    for i in range(3):
+        positions[thread_id, i] = r0[i]
 
 
-@numba.jit(nopython=True)
-def _fill_circle(n, radius):
-    """Sample `n` positions from a uniform distribution in a circle."""
-    i = 0
-    filled = False
-    points = np.zeros((n, 2))
-    while not filled:
-        p = (np.random.random(2) - 0.5) * 2 * radius
-        if np.linalg.norm(p) < radius:
-            points[i] = p
-            i += 1
-            if i == n:
-                filled = True
-    return points
-
-
-@numba.jit(nopython=True)
-def _fill_sphere(n, radius):
-    """Sample `n` positions from a uniform distribution in a sphere."""
-    i = 0
-    filled = False
-    points = np.zeros((n, 3))
-    while not filled:
-        p = (np.random.random(3) - 0.5) * 2 * radius
-        if np.linalg.norm(p) < radius:
-            points[i] = p
-            i += 1
-            if i == n:
-                filled = True
-    return points
-
-
-@numba.jit(nopython=True)
-def _fill_ellipsoid(n, semiaxes):
-    """Sample `n` positions from a uniform distribution in an ellipsoid."""
-    filled = False
-    points = np.zeros((n, 3))
-    i = 0
-    while not filled:
-        p = (np.random.random(3) - 0.5) * 2 * semiaxes
-        if np.sum((p / semiaxes) ** 2) < 1:
-            points[i] = p
-            i += 1
-            if i == n:
-                filled = True
-    return points
-
-
-def _initial_positions_cylinder(n_walkers, radius, R):
-    """Sample initial positions in a cylinder. `R` rotates from the cylinder frame
-    to the lab frame."""
-    positions = np.zeros((n_walkers, 3))
-    positions[:, 1:3] = _fill_circle(n_walkers, radius)
-    positions = np.matmul(R, positions.T).T
-    return positions
-
-
-def _initial_positions_ellipsoid(n_walkers, semiaxes, R):
-    """Sample initial positions in an ellipsoid. `R` rotates from the ellipsoid
-    frame to the lab frame."""
-    positions = _fill_ellipsoid(n_walkers, semiaxes)
-    positions = np.matmul(R, positions.T).T
-    return positions
+def _fill_ellipsoid(n_walkers, semiaxes, R, seed, cuda_bs=128):
+    """Sample positions inside an ellipsoid that `R` rotates to the lab frame."""
+    stream = cuda.stream()
+    d_positions = cuda.device_array((n_walkers, 3), stream=stream)
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", "Grid size", module="numba_cuda_mlir")
+        _cuda_fill_ellipsoid[math.ceil(n_walkers / cuda_bs), cuda_bs, stream](
+            d_positions,
+            cuda.to_device(np.asarray(semiaxes, dtype=np.float64), stream=stream),
+            cuda.to_device(np.asarray(R, dtype=np.float64), stream=stream),
+            seed,
+        )
+    return d_positions.copy_to_host(stream=stream)
 
 
 @cuda.jit()
@@ -894,8 +863,6 @@ def simulation(
     bs = cuda_bs
     gs = int(math.ceil(float(n_walkers) / bs))
     stream = cuda.stream()
-    np.random.seed(seed)
-    _set_seed(seed)
     step_l = np.sqrt(6 * diffusivity * dt)
 
     if not quiet:
@@ -912,9 +879,8 @@ def simulation(
         args = ()
 
     elif substrate.type == "cylinder":
-        positions = _initial_positions_cylinder(
-            n_walkers, substrate.radius, substrate.R
-        )
+        semiaxes = np.array([0, substrate.radius, substrate.radius])
+        positions = _fill_ellipsoid(n_walkers, semiaxes, substrate.R, seed, bs)
         kernel = _cuda_kernel_cylinder
         args = (
             substrate.radius,
@@ -925,13 +891,14 @@ def simulation(
         )
 
     elif substrate.type == "sphere":
-        positions = _fill_sphere(n_walkers, substrate.radius)
+        semiaxes = np.full(3, substrate.radius)
+        positions = _fill_ellipsoid(n_walkers, semiaxes, np.eye(3), seed, bs)
         kernel = _cuda_kernel_sphere
         args = (substrate.radius, max_iter, epsilon)
 
     elif substrate.type == "ellipsoid":
-        positions = _initial_positions_ellipsoid(
-            n_walkers, substrate.semiaxes, substrate.R
+        positions = _fill_ellipsoid(
+            n_walkers, substrate.semiaxes, substrate.R, seed, bs
         )
         kernel = _cuda_kernel_ellipsoid
         args = (
@@ -953,7 +920,8 @@ def simulation(
             if not quiet:
                 print("Calculating initial positions")
             if substrate.init_pos == "uniform":
-                positions = np.random.random((n_walkers, 3)) * substrate.voxel_size
+                rng = np.random.default_rng(seed)
+                positions = rng.random((n_walkers, 3)) * substrate.voxel_size
             elif substrate.init_pos == "intra":
                 positions = _fill_mesh(n_walkers, substrate, True, seed)
             else:

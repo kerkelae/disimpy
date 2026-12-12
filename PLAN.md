@@ -231,8 +231,14 @@ Each fix has a test that fails before the fix.
     and `_fill_mesh` ignore it only around their own launches. The iteration
     warning has `RuntimeWarning` and `stacklevel=2`. New tests fail before the
     change.
-- [ ] Validation: accept all real numbers and real arrays. Use the error
+- [x] Validation: accept all real numbers and real arrays. Use the error
   conventions.
+  - Evidence: `utils._real`, `_integer`, `_bool`, `_array`, and `_rotation`
+    check the type (`TypeError`) and the value (`ValueError`) and return
+    `float`, `int`, `bool`, or contiguous `float64` or `int64` arrays. NumPy
+    scalars, integer arrays, and lists are accepted. `faces` must index
+    `vertices`. The messages follow the conventions and contain no arrays.
+    `pgse` is in the `pgse` item.
 - [ ] Rotations: in the cylinder code, `R` rotates from the lab frame to the
   cylinder frame. In the ellipsoid code, `R` rotates from the ellipsoid frame
   to the lab frame. Use one convention.

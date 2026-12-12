@@ -535,7 +535,7 @@ def _cuda_step_sphere(r0, step, step_l, seed, walker, t, args):
     radius, max_iter, epsilon = args
     iter_idx = 0
     check_intersection = True
-    while check_intersection and step_l > 0 and iter_idx < max_iter:
+    while check_intersection and step_l > 0 and iter_idx <= max_iter:
         iter_idx += 1
         d = _cuda_line_sphere_intersection(r0, step, radius)
         if d > 0 and d < step_l:
@@ -549,7 +549,7 @@ def _cuda_step_sphere(r0, step, step_l, seed, walker, t, args):
             check_intersection = False
     for i in range(3):
         r0[i] = r0[i] + step[i] * step_l
-    return iter_idx >= max_iter
+    return check_intersection and iter_idx > max_iter
 
 
 @cuda.jit(device=True)
@@ -559,7 +559,7 @@ def _cuda_step_cylinder(r0, step, step_l, seed, walker, t, args):
     _cuda_mat_mul(R_inv, r0)  # Move to cylinder frame
     iter_idx = 0
     check_intersection = True
-    while check_intersection and step_l > 0 and iter_idx < max_iter:
+    while check_intersection and step_l > 0 and iter_idx <= max_iter:
         iter_idx += 1
         d = _cuda_line_circle_intersection(r0[1:3], step[1:3], radius)
         if d > 0 and d < step_l:
@@ -576,7 +576,7 @@ def _cuda_step_cylinder(r0, step, step_l, seed, walker, t, args):
     _cuda_mat_mul(R, r0)  # Move back to lab frame
     for i in range(3):
         r0[i] = r0[i] + step[i] * step_l
-    return iter_idx >= max_iter
+    return check_intersection and iter_idx > max_iter
 
 
 @cuda.jit(device=True)
@@ -586,7 +586,7 @@ def _cuda_step_ellipsoid(r0, step, step_l, seed, walker, t, args):
     _cuda_mat_mul(R_inv, r0)  # Move to ellipsoid frame
     iter_idx = 0
     check_intersection = True
-    while check_intersection and step_l > 0 and iter_idx < max_iter:
+    while check_intersection and step_l > 0 and iter_idx <= max_iter:
         iter_idx += 1
         d = _cuda_line_ellipsoid_intersection(r0, step, semiaxes)
         if d > 0 and d < step_l:
@@ -602,7 +602,7 @@ def _cuda_step_ellipsoid(r0, step, step_l, seed, walker, t, args):
     _cuda_mat_mul(R, r0)  # Move back to lab frame
     for i in range(3):
         r0[i] = r0[i] + step[i] * step_l
-    return iter_idx >= max_iter
+    return check_intersection and iter_idx > max_iter
 
 
 @cuda.jit(device=True)
@@ -634,7 +634,7 @@ def _cuda_step_mesh(r0, step, step_l, seed, walker, t, args):
     # Check for intersection, reflect step, and repeat until no intersection
     check_intersection = True
     iter_idx = 0
-    while check_intersection and step_l > 0 and iter_idx < max_iter:
+    while check_intersection and step_l > 0 and iter_idx <= max_iter:
         iter_idx += 1
         min_d = math.inf
 
@@ -707,7 +707,7 @@ def _cuda_step_mesh(r0, step, step_l, seed, walker, t, args):
 
     for i in range(3):
         r0[i] = r0[i] + step[i] * step_l
-    return iter_idx >= max_iter
+    return check_intersection and iter_idx > max_iter
 
 
 @cuda.jit()
@@ -817,6 +817,8 @@ def simulation(
         Number of threads in a CUDA block, from 1 to 1024.
     max_iter : int, optional
         Maximum number of collisions of a walker in one time step.
+        The signal of a walker that exceeds it is NaN, and the sum does not
+        include it.
     epsilon : float, optional
         Distance in m from the surface at which a walker is put after a
         collision.

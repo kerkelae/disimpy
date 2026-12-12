@@ -1,4 +1,4 @@
-"""This module contains general useful functions."""
+"""Rotations, plots, and input checks."""
 
 import numbers
 
@@ -6,7 +6,7 @@ import numpy as np
 
 
 def _real(name, value):
-    """Return `value` as a float or raise an error if it is not a finite real."""
+    """Return `value` as a float or raise an error."""
     if isinstance(value, (bool, np.bool_)) or not isinstance(value, numbers.Real):
         raise TypeError(f"`{name}` must be a real number.")
     if not np.isfinite(value):
@@ -15,23 +15,21 @@ def _real(name, value):
 
 
 def _integer(name, value):
-    """Return `value` as an int or raise an error if it is not an integer."""
+    """Return `value` as an int or raise an error."""
     if isinstance(value, (bool, np.bool_)) or not isinstance(value, numbers.Integral):
         raise TypeError(f"`{name}` must be an integer.")
     return int(value)
 
 
 def _bool(name, value):
-    """Return `value` as a bool or raise an error if it is not a bool."""
+    """Return `value` as a bool or raise an error."""
     if not isinstance(value, (bool, np.bool_)):
         raise TypeError(f"`{name}` must be a bool.")
     return bool(value)
 
 
 def _array(name, value, shape, dtype=np.float64):
-    """Return `value` as a contiguous `float64` or `int64` array or raise an
-    error if it is not a finite real or integer array with shape `shape`. A
-    string in `shape` is the name of a size that can have any value."""
+    """Return `value` as a contiguous array with `shape` or raise an error."""
     array = np.asarray(value)
     integer = dtype == np.int64
     if array.dtype.kind not in ("iu" if integer else "iuf"):
@@ -49,8 +47,7 @@ def _array(name, value, shape, dtype=np.float64):
 
 
 def _rotation(name, value):
-    """Return `value` as a `float64` array or raise an error if it is not a
-    rotation matrix."""
+    """Return `value` as a rotation matrix or raise an error."""
     R = _array(name, value, (3, 3))
     if not np.allclose(R @ R.T, np.eye(3)) or not np.isclose(np.linalg.det(R), 1):
         raise ValueError(f"`{name}` must be a rotation matrix.")
@@ -58,19 +55,20 @@ def _rotation(name, value):
 
 
 def vec2vec_rotmat(v, k):
-    """Return a rotation matrix defining a rotation that aligns v with k.
+    """Return the rotation matrix that rotates the direction of `v` to the
+    direction of `k`.
 
     Parameters
-    -----------
+    ----------
     v : numpy.ndarray
-        1D array with length 3.
+        Vector with shape (3,).
     k : numpy.ndarray
-        1D array with length 3.
+        Vector with shape (3,).
 
     Returns
-    ---------
+    -------
     R : numpy.ndarray
-        3 by 3 rotation matrix.
+        Rotation matrix with shape (3, 3).
     """
     v = _array("v", v, (3,))
     k = _array("k", k, (3,))
@@ -96,18 +94,12 @@ def vec2vec_rotmat(v, k):
 
 
 def show_traj(traj_file):
-    """Plot walker trajectories saved in a trajectories file.
+    """Plot the walker trajectories in a trajectory file.
 
     Parameters
     ----------
-    traj_file : str
-        Path of a trajectories file where every line represents a time point
-        and every line contains the positions as follows: walker_1_x walker_1_y
-        walker_1_z walker_2_x walker_2_y walker_2_z...
-
-    Returns
-    -------
-    None
+    traj_file : str or os.PathLike
+        Path of a trajectory file of `disimpy.simulations.simulation`.
     """
     trajectories = np.loadtxt(traj_file)
     trajectories = trajectories.reshape(
@@ -133,28 +125,24 @@ def show_traj(traj_file):
 
 
 def show_mesh(substrate, seed=123):
-    """Visualize a triangular mesh with random triangle colours.
+    """Plot a triangular mesh with random triangle colours.
 
     Parameters
     ----------
     substrate : disimpy.substrates._Substrate
-        Substrate object containing the triangular mesh.
+        Mesh substrate object.
     seed : int, optional
-        Seed for pseudorandom number generation.
-
-    Returns
-    -------
-    None
+        Seed of the random number generator of the colours.
     """
     import matplotlib.pyplot as plt
     from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 
-    np.random.seed(seed)
+    rng = np.random.default_rng(seed)
     fig = plt.figure()
     ax = fig.add_subplot(111, projection="3d")
     for idx in substrate.faces:
         tri = Poly3DCollection([substrate.vertices[idx]], alpha=0.5)
-        tri.set_facecolor(np.random.random(3))
+        tri.set_facecolor(rng.random(3))
         ax.add_collection3d(tri)
     ax.set_xlim([0, substrate.voxel_size[0]])
     ax.set_ylim([0, substrate.voxel_size[1]])

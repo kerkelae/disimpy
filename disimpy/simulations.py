@@ -697,8 +697,23 @@ def _ul_subvoxel_overlap_periodic(xs, x1, x2):
     return ul
 
 
+@cuda.jit(device=True)
+def _cuda_update_phases(phases, gradient, positions, walker, t, dt):
+    """Add the phase change of walker `walker` at time point `t`."""
+    for m in range(gradient.shape[0]):
+        phases[m, walker] += (
+            GAMMA
+            * dt
+            * (
+                (gradient[m, t, 0] * positions[walker, 0])
+                + (gradient[m, t, 1] * positions[walker, 1])
+                + (gradient[m, t, 2] * positions[walker, 2])
+            )
+        )
+
+
 @cuda.jit()
-def _cuda_step_free(positions, g_x, g_y, g_z, phases, seed, t, step_l, dt):
+def _cuda_step_free(positions, gradient, phases, seed, t, step_l, dt):
     """Kernel function for free diffusion."""
     thread_id = cuda.grid(1)
     if thread_id >= positions.shape[0]:
@@ -707,25 +722,13 @@ def _cuda_step_free(positions, g_x, g_y, g_z, phases, seed, t, step_l, dt):
     _cuda_random_step(step, seed, thread_id, t)
     for i in range(3):
         positions[thread_id, i] = positions[thread_id, i] + step[i] * step_l
-    for m in range(g_x.shape[0]):
-        phases[m, thread_id] += (
-            GAMMA
-            * dt
-            * (
-                (g_x[m, t] * positions[thread_id, 0])
-                + (g_y[m, t] * positions[thread_id, 1])
-                + (g_z[m, t] * positions[thread_id, 2])
-            )
-        )
-    return
+    _cuda_update_phases(phases, gradient, positions, thread_id, t, dt)
 
 
 @cuda.jit()
 def _cuda_step_sphere(
     positions,
-    g_x,
-    g_y,
-    g_z,
+    gradient,
     phases,
     seed,
     t,
@@ -761,25 +764,13 @@ def _cuda_step_sphere(
         iter_exc[thread_id] = True
     for i in range(3):
         positions[thread_id, i] = r0[i] + step[i] * step_l
-    for m in range(g_x.shape[0]):
-        phases[m, thread_id] += (
-            GAMMA
-            * dt
-            * (
-                (g_x[m, t] * positions[thread_id, 0])
-                + (g_y[m, t] * positions[thread_id, 1])
-                + (g_z[m, t] * positions[thread_id, 2])
-            )
-        )
-    return
+    _cuda_update_phases(phases, gradient, positions, thread_id, t, dt)
 
 
 @cuda.jit()
 def _cuda_step_cylinder(
     positions,
-    g_x,
-    g_y,
-    g_z,
+    gradient,
     phases,
     seed,
     t,
@@ -821,25 +812,13 @@ def _cuda_step_cylinder(
     _cuda_mat_mul(R_inv, r0)  # Move back to lab frame
     for i in range(3):
         positions[thread_id, i] = r0[i] + step[i] * step_l
-    for m in range(g_x.shape[0]):
-        phases[m, thread_id] += (
-            GAMMA
-            * dt
-            * (
-                (g_x[m, t] * positions[thread_id, 0])
-                + (g_y[m, t] * positions[thread_id, 1])
-                + (g_z[m, t] * positions[thread_id, 2])
-            )
-        )
-    return
+    _cuda_update_phases(phases, gradient, positions, thread_id, t, dt)
 
 
 @cuda.jit()
 def _cuda_step_ellipsoid(
     positions,
-    g_x,
-    g_y,
-    g_z,
+    gradient,
     phases,
     seed,
     t,
@@ -880,25 +859,13 @@ def _cuda_step_ellipsoid(
     _cuda_mat_mul(R_inv, r0)  # Move back to lab frame
     for i in range(3):
         positions[thread_id, i] = r0[i] + step[i] * step_l
-    for m in range(g_x.shape[0]):
-        phases[m, thread_id] += (
-            GAMMA
-            * dt
-            * (
-                (g_x[m, t] * positions[thread_id, 0])
-                + (g_y[m, t] * positions[thread_id, 1])
-                + (g_z[m, t] * positions[thread_id, 2])
-            )
-        )
-    return
+    _cuda_update_phases(phases, gradient, positions, thread_id, t, dt)
 
 
 @cuda.jit()
 def _cuda_step_mesh(
     positions,
-    g_x,
-    g_y,
-    g_z,
+    gradient,
     phases,
     seed,
     t,
@@ -1014,17 +981,7 @@ def _cuda_step_mesh(
         iter_exc[thread_id] = True
     for i in range(3):
         positions[thread_id, i] = r0[i] + step[i] * step_l
-    for m in range(g_x.shape[0]):
-        phases[m, thread_id] += (
-            GAMMA
-            * dt
-            * (
-                (g_x[m, t] * positions[thread_id, 0])
-                + (g_y[m, t] * positions[thread_id, 1])
-                + (g_z[m, t] * positions[thread_id, 2])
-            )
-        )
-    return
+    _cuda_update_phases(phases, gradient, positions, thread_id, t, dt)
 
 
 def add_noise_to_data(data, sigma, seed=None):
@@ -1168,23 +1125,11 @@ def simulation(
                 % (gradient.shape[1] * n_walkers * 3 * 25 / 1e9)
             )
 
-    # Set up CUDA stream
-    bs = cuda_bs  # Threads per block
-    gs = int(math.ceil(float(n_walkers) / bs))  # Blocks per grid
+    bs = cuda_bs
+    gs = int(math.ceil(float(n_walkers) / bs))
     stream = cuda.stream()
-
-    # Set seed and create PRNG states
     np.random.seed(seed)
     _set_seed(seed)
-
-    # Move arrays to the GPU
-    d_g_x = cuda.to_device(np.ascontiguousarray(gradient[:, :, 0]), stream=stream)
-    d_g_y = cuda.to_device(np.ascontiguousarray(gradient[:, :, 1]), stream=stream)
-    d_g_z = cuda.to_device(np.ascontiguousarray(gradient[:, :, 2]), stream=stream)
-    d_phases = cuda.to_device(np.zeros((gradient.shape[0], n_walkers)), stream=stream)
-    d_iter_exc = cuda.to_device(np.zeros(n_walkers).astype(bool))
-
-    # Calculate step length
     step_l = np.sqrt(6 * diffusivity * dt)
 
     if not quiet:
@@ -1193,153 +1138,46 @@ def simulation(
         print(f"Step length = {step_l} m")
         print(f"Step duration = {dt} s")
 
+    # Prepare the initial positions and the substrate arguments of the kernel
+    d_iter_exc = cuda.to_device(np.zeros(n_walkers, dtype=bool), stream=stream)
     if substrate.type == "free":
-        # Define initial positions
         positions = np.zeros((n_walkers, 3))
-        if traj:
-            _write_traj(traj, "w", positions)
-        d_positions = cuda.to_device(positions, stream=stream)
-
-        # Run simulation
-        for t in range(gradient.shape[1]):
-            _cuda_step_free[gs, bs, stream](
-                d_positions,
-                d_g_x,
-                d_g_y,
-                d_g_z,
-                d_phases,
-                seed,
-                t,
-                step_l,
-                dt,
-            )
-            if traj or not quiet:
-                stream.synchronize()
-            if traj:
-                positions = d_positions.copy_to_host(stream=stream)
-                _write_traj(traj, "a", positions)
-            if not quiet:
-                sys.stdout.write(f"\r{np.round((t / gradient.shape[1]) * 100, 1)}%")
-                sys.stdout.flush()
+        kernel = _cuda_step_free
+        args = ()
 
     elif substrate.type == "cylinder":
-        # Calculate rotation from lab frame to cylinder frame and back
         R = utils.vec2vec_rotmat(substrate.orientation, np.array([1.0, 0, 0]))
         R_inv = np.linalg.inv(R)
-        d_R = cuda.to_device(R)
-        d_R_inv = cuda.to_device(R_inv)
-
-        # Calculate initial positions
         positions = _initial_positions_cylinder(n_walkers, substrate.radius, R_inv)
-        if traj:
-            _write_traj(traj, "w", positions)
-        d_positions = cuda.to_device(positions, stream=stream)
-
-        # Run simulation
-        for t in range(gradient.shape[1]):
-            _cuda_step_cylinder[gs, bs, stream](
-                d_positions,
-                d_g_x,
-                d_g_y,
-                d_g_z,
-                d_phases,
-                seed,
-                t,
-                step_l,
-                dt,
-                substrate.radius,
-                d_R,
-                d_R_inv,
-                d_iter_exc,
-                max_iter,
-                epsilon,
-            )
-            if traj or not quiet:
-                stream.synchronize()
-            if traj:
-                positions = d_positions.copy_to_host(stream=stream)
-                _write_traj(traj, "a", positions)
-            if not quiet:
-                sys.stdout.write(f"\r{np.round((t / gradient.shape[1]) * 100, 1)}%")
-                sys.stdout.flush()
+        kernel = _cuda_step_cylinder
+        args = (
+            substrate.radius,
+            cuda.to_device(R, stream=stream),
+            cuda.to_device(R_inv, stream=stream),
+            d_iter_exc,
+            max_iter,
+            epsilon,
+        )
 
     elif substrate.type == "sphere":
-        # Calculate initial positions
         positions = _fill_sphere(n_walkers, substrate.radius)
-        if traj:
-            _write_traj(traj, "w", positions)
-        d_positions = cuda.to_device(positions, stream=stream)
-
-        # Run simulation
-        for t in range(gradient.shape[1]):
-            _cuda_step_sphere[gs, bs, stream](
-                d_positions,
-                d_g_x,
-                d_g_y,
-                d_g_z,
-                d_phases,
-                seed,
-                t,
-                step_l,
-                dt,
-                substrate.radius,
-                d_iter_exc,
-                max_iter,
-                epsilon,
-            )
-            if traj or not quiet:
-                stream.synchronize()
-            if traj:
-                positions = d_positions.copy_to_host(stream=stream)
-                _write_traj(traj, "a", positions)
-            if not quiet:
-                sys.stdout.write(f"\r{np.round((t / gradient.shape[1]) * 100, 1)}%")
-                sys.stdout.flush()
+        kernel = _cuda_step_sphere
+        args = (substrate.radius, d_iter_exc, max_iter, epsilon)
 
     elif substrate.type == "ellipsoid":
-        d_semiaxes = cuda.to_device(substrate.semiaxes)
-
-        # Calculate rotation from ellipsoid frame to lab frame and back
         R_inv = substrate.R
-        d_R_inv = cuda.to_device(R_inv)
-        d_R = cuda.to_device(np.linalg.inv(R_inv))
-
-        # Calculate initial positions
         positions = _initial_positions_ellipsoid(n_walkers, substrate.semiaxes, R_inv)
-        if traj:
-            _write_traj(traj, "w", positions)
-        d_positions = cuda.to_device(positions, stream=stream)
-
-        # Run simulation
-        for t in range(gradient.shape[1]):
-            _cuda_step_ellipsoid[gs, bs, stream](
-                d_positions,
-                d_g_x,
-                d_g_y,
-                d_g_z,
-                d_phases,
-                seed,
-                t,
-                step_l,
-                dt,
-                d_semiaxes,
-                d_R,
-                d_R_inv,
-                d_iter_exc,
-                max_iter,
-                epsilon,
-            )
-            if traj or not quiet:
-                stream.synchronize()
-            if traj:
-                positions = d_positions.copy_to_host(stream=stream)
-                _write_traj(traj, "a", positions)
-            if not quiet:
-                sys.stdout.write(f"\r{np.round((t / gradient.shape[1]) * 100, 1)}%")
-                sys.stdout.flush()
+        kernel = _cuda_step_ellipsoid
+        args = (
+            cuda.to_device(substrate.semiaxes, stream=stream),
+            cuda.to_device(np.linalg.inv(R_inv), stream=stream),
+            cuda.to_device(R_inv, stream=stream),
+            d_iter_exc,
+            max_iter,
+            epsilon,
+        )
 
     elif substrate.type == "mesh":
-        # Calculate initial positions
         if isinstance(substrate.init_pos, np.ndarray):
             if n_walkers != substrate.init_pos.shape[0]:
                 raise ValueError(
@@ -1357,57 +1195,45 @@ def simulation(
                 positions = _fill_mesh(n_walkers, substrate, False, seed)
             if not quiet:
                 print("Finished calculating initial positions")
-        if traj:
-            _write_traj(traj, "w", positions)
-
-        # Move arrays to the GPU
-        d_vertices = cuda.to_device(substrate.vertices, stream=stream)
-        d_faces = cuda.to_device(substrate.faces, stream=stream)
-        d_xs = cuda.to_device(substrate.xs, stream=stream)
-        d_ys = cuda.to_device(substrate.ys, stream=stream)
-        d_zs = cuda.to_device(substrate.zs, stream=stream)
-        d_triangle_indices = cuda.to_device(substrate.triangle_indices, stream=stream)
-        d_subvoxel_indices = cuda.to_device(substrate.subvoxel_indices, stream=stream)
-        d_n_sv = cuda.to_device(substrate.n_sv, stream=stream)
-        d_positions = cuda.to_device(positions, stream=stream)
-
-        # Run simulation
-        for t in range(gradient.shape[1]):
-            _cuda_step_mesh[gs, bs, stream](
-                d_positions,
-                d_g_x,
-                d_g_y,
-                d_g_z,
-                d_phases,
-                seed,
-                t,
-                step_l,
-                dt,
-                d_vertices,
-                d_faces,
-                d_xs,
-                d_ys,
-                d_zs,
-                d_subvoxel_indices,
-                d_triangle_indices,
-                d_iter_exc,
-                max_iter,
-                d_n_sv,
-                epsilon,
-                substrate.perm_prob,
-            )
-            if traj or not quiet:
-                stream.synchronize()
-            if traj:
-                positions = d_positions.copy_to_host(stream=stream)
-                _write_traj(traj, "a", positions)
-            if not quiet:
-                sys.stdout.write(f"\r{np.round((t / gradient.shape[1]) * 100, 1)}%")
-                sys.stdout.flush()
+        kernel = _cuda_step_mesh
+        args = (
+            cuda.to_device(substrate.vertices, stream=stream),
+            cuda.to_device(substrate.faces, stream=stream),
+            cuda.to_device(substrate.xs, stream=stream),
+            cuda.to_device(substrate.ys, stream=stream),
+            cuda.to_device(substrate.zs, stream=stream),
+            cuda.to_device(substrate.subvoxel_indices, stream=stream),
+            cuda.to_device(substrate.triangle_indices, stream=stream),
+            d_iter_exc,
+            max_iter,
+            cuda.to_device(substrate.n_sv, stream=stream),
+            epsilon,
+            substrate.perm_prob,
+        )
 
     else:
         raise ValueError(f"Incorrect value ({substrate}) for substrate")
 
+    # Run the simulation
+    if traj:
+        _write_traj(traj, "w", positions)
+    d_positions = cuda.to_device(positions, stream=stream)
+    d_gradient = cuda.to_device(
+        np.ascontiguousarray(gradient, dtype=np.float64), stream=stream
+    )
+    d_phases = cuda.to_device(np.zeros((gradient.shape[0], n_walkers)), stream=stream)
+    for t in range(gradient.shape[1]):
+        kernel[gs, bs, stream](
+            d_positions, d_gradient, d_phases, seed, t, step_l, dt, *args
+        )
+        if traj or not quiet:
+            stream.synchronize()
+        if traj:
+            positions = d_positions.copy_to_host(stream=stream)
+            _write_traj(traj, "a", positions)
+        if not quiet:
+            sys.stdout.write(f"\r{np.round((t / gradient.shape[1]) * 100, 1)}%")
+            sys.stdout.flush()
     stream.synchronize()
 
     # Check if the intersection algorithm iteration limit was exceeded
@@ -1418,15 +1244,12 @@ def simulation(
             + f"check algorithm for walkers {np.where(iter_exc)[0]}"
         )
 
-    # Calculate signal
-    if all_signals:
-        phases = d_phases.copy_to_host(stream=stream)
-        phases[:, np.where(iter_exc)[0]] = np.nan
-        signals = np.real(np.exp(1j * phases))
-    else:
-        phases = d_phases.copy_to_host(stream=stream)
-        phases[:, np.where(iter_exc)[0]] = np.nan
-        signals = np.real(np.nansum(np.exp(1j * phases), axis=1))
+    # Calculate the signals
+    phases = d_phases.copy_to_host(stream=stream)
+    phases[:, iter_exc] = np.nan
+    signals = np.cos(phases)
+    if not all_signals:
+        signals = np.nansum(signals, axis=1)
     if not quiet:
         sys.stdout.write("\rSimulation finished\n")
         sys.stdout.flush()

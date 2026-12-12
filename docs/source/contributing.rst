@@ -47,16 +47,13 @@ a-fork>`_.
 
 .. tip::
 
-   When making changes to the code, it is recommended to use the `conda
-   environment
-   <https://conda.io/projects/conda/en/latest/user-guide/tasks/manage-environments.html#creating-an-environment-from-an-environment-yml-file>`_
-   in the file ``development_environment.yml`` and to install the package in
-   editable mode by executing the following in the root directory of the
-   repository:
+   When making changes to the code, install the package in editable mode
+   with the development dependencies by executing the following in the root
+   directory of the repository (pip 25.1 or later):
 
    .. code-block::
 
-        pip install -e .
+        pip install -e . --group dev
 
 Code style
 ##########
@@ -72,10 +69,9 @@ Tests
 It is important to make sure that your changes have not broken
 anything by running all tests:
 
-.. code-block:: python
+.. code-block::
 
-   from disimpy.tests import test_all
-   test_all()
+   python -m pytest
 
 Documentation
 #############
@@ -92,8 +88,9 @@ confirm that it works as expected by executing the following in
 This will generate a local copy of the documentation in ``docs/_build/html``.
 Once the changes are merged with the master branch, the online documentation is
 automatically updated. Requirements for generating the documentation locally
-are listed in ``docs/requirements.txt``, and they can be installed with pip:
+are in the ``docs`` dependency group of ``pyproject.toml``, and they can be
+installed with pip:
 
 .. code-block::
 
-    pip install -r docs/requirements.txt
+    pip install --group docs

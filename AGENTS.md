@@ -20,8 +20,8 @@ Update this file when the layout or the commands change.
 
 ## Commands
 
-- Install: `pip install -e .`
-- Test: `python -m pytest disimpy/tests`
+- Install: `pip install -e . --group dev`
+- Test: `python -m pytest`
 - `test_simulations.py` needs a physical NVIDIA GPU. The other tests run on a
   CPU.
 - Benchmark: `python benchmarks/run.py OUTPUT.json`, then

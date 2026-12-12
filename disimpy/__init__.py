@@ -3,6 +3,7 @@
 
 from numba.core.errors import NumbaDeprecationWarning, NumbaPerformanceWarning
 import warnings
+from importlib.metadata import version
 
 warnings.simplefilter("ignore", category=NumbaDeprecationWarning)
 warnings.simplefilter("ignore", category=NumbaPerformanceWarning)
@@ -13,4 +14,4 @@ from . import simulations
 from . import substrates
 from . import utils
 
-__version__ = "0.4.0-dev"
+__version__ = version("disimpy")

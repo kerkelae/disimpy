@@ -21,8 +21,8 @@ Status: Phase 4. Phase 1 waits for the owner steps. Base branch:
   3.15.
 - Python: `>=3.11` without an upper limit. CI tests 3.11 to 3.15.
 - Precision: FP64 for all computations.
-- Runtime dependencies: NumPy and Numba-CUDA-MLIR. Numba stays only while the
-  mesh preparation needs it. Matplotlib becomes the optional `plot` extra.
+- Runtime dependencies: NumPy and Numba-CUDA-MLIR. Matplotlib becomes the
+  optional `plot` extra.
 - Tests: CI runs the CPU tests. The GPU tests run locally on a physical GPU.
 - Trajectories: one `.npy` file with shape `(n_t, n_walkers, 3)`, written
   in chunks with `numpy.lib.format.open_memmap`. This replaces the text file.
@@ -308,8 +308,16 @@ check.
     to 3.80 ns (free, 10^6 walkers), from 8.00 ns to 4.94 ns (cylinder,
     10^6 walkers), and from 15.9 ns to 11.8 ns (neuron mesh, 10^5 walkers).
 - [ ] Examine the memory layout of the gradients and the phases.
-- [ ] Mesh subdivision: replace the Python loops (#35). If possible, remove
+- [x] Mesh subdivision: replace the Python loops (#35). If possible, remove
   the Numba dependency.
+  - Evidence: array operations on batches of 2^16 triangles find the
+    candidate subvoxels with `searchsorted` and do the Akenine-Möller test on
+    all triangle-subvoxel pairs. The output is bit-identical to the old code
+    on 17 cases (test meshes, a rotated neuron mesh, non-periodic meshes,
+    three `n_sv`, and lattices). 655 360 triangles: 6.50 s before, 2.01 s
+    after. The first mesh does not wait for the Numba compilation (benchmark
+    `mesh_periodic` preparation: 2.68 s before, 0.09 s after). The benchmark
+    signals are bit-identical. Numba is not a dependency any more.
 - [ ] Mesh traversal: compare a uniform grid with 3D-DDA traversal and a
   bounding volume hierarchy. Examine the memory per triangle and the scaling
   to large meshes.

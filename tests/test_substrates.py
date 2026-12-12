@@ -129,69 +129,31 @@ def test_mesh():
         npt.assert_equal(substrate.faces.dtype, np.int64)
 
 
-def test__cross_product():
-    np.random.seed(SEED)
-    for _ in range(100):
-        a = np.random.random(3) - 0.5
-        b = np.random.random(3) - 0.5
-        npt.assert_almost_equal(substrates._cross_product(a, b), np.cross(a, b))
-
-
-def test__dot_product():
-    np.random.seed(SEED)
-    for _ in range(100):
-        a = np.random.random(3) - 0.5
-        b = np.random.random(3) - 0.5
-        npt.assert_almost_equal(substrates._dot_product(a, b), np.dot(a, b))
-
-
 def test__triangle_box_overlap():
-    triangle = np.array([[0.5, 0.7, 0.3], [0.9, 0.5, 0.2], [0.6, 0.9, 0.8]])
-    box = np.array([[0.1, 0.3, 0.1], [0.4, 0.7, 0.5]])
-    npt.assert_equal(substrates._triangle_box_overlap(triangle, box), False)
-    triangle = np.array([[0.4, 0.7, 0.2], [0.9, 0.5, 0.2], [0.6, 0.9, 0.2]])
-    box = np.array([[0.4, 0.4, 0.3], [0.5, 0.8, 0.6]])
-    npt.assert_equal(substrates._triangle_box_overlap(triangle, box), False)
-    triangle = np.array(
+    triangles = np.array(
         [
-            [0.63149023, 0.44235872, 0.77212144],
-            [0.25125724, 0.00087658, 0.66026559],
-            [0.8319006, 0.52731735, 0.22859846],
+            [[0.5, 0.7, 0.3], [0.9, 0.5, 0.2], [0.6, 0.9, 0.8]],
+            [[0.4, 0.7, 0.2], [0.9, 0.5, 0.2], [0.6, 0.9, 0.2]],
+            [
+                [0.63149023, 0.44235872, 0.77212144],
+                [0.25125724, 0.00087658, 0.66026559],
+                [0.8319006, 0.52731735, 0.22859846],
+            ],
         ]
     )
-    box = np.array(
+    boxes = np.array(
         [
-            [0.33109806, 0.16637023, 0.91545459],
-            [0.79806038, 0.83915475, 0.38118002],
+            [[0.1, 0.3, 0.1], [0.4, 0.7, 0.5]],
+            [[0.4, 0.4, 0.3], [0.5, 0.8, 0.6]],
+            [
+                [0.33109806, 0.16637023, 0.91545459],
+                [0.79806038, 0.83915475, 0.38118002],
+            ],
         ]
     )
-    npt.assert_equal(substrates._triangle_box_overlap(triangle, box), True)
-
-
-def test__interval_sv_overlap_1d():
-    xs = np.arange(11)
-    npt.assert_equal(substrates._interval_sv_overlap(xs, 0, 0), (0, 1))
-    npt.assert_equal(substrates._interval_sv_overlap(xs, 0, 1.5), (0, 2))
-    npt.assert_equal(substrates._interval_sv_overlap(xs, 9.5, 1.5), (1, 10))
-    npt.assert_equal(substrates._interval_sv_overlap(xs, -1.1, 0.5), (0, 1))
-    npt.assert_equal(substrates._interval_sv_overlap(xs, 9.5, 11.5), (9, 10))
-
-
-def test__triangle_aabb():
-    triangle = np.array([[0.5, 0.7, 0.3], [0.9, 0.5, 0.2], [0.6, 0.9, 0.8]])
     npt.assert_equal(
-        substrates._triangle_aabb(triangle),
-        np.vstack((np.min(triangle, axis=0), np.max(triangle, axis=0))),
+        substrates._triangle_box_overlap(triangles, boxes), [False, False, True]
     )
-
-
-def test__box_subvoxel_overlap():
-    xs = np.arange(6)
-    ys = np.arange(11)
-    zs = np.arange(21)
-    box = np.array([[2.5, 5.0, 2.2], [9.2, 9.5, 20]])
-    subvoxels = np.array([[2, 5], [5, 10], [2, 20]])
-    npt.assert_equal(substrates._box_subvoxel_overlap(box, xs, ys, zs), subvoxels)
 
 
 def test__mesh_space_subdivision():

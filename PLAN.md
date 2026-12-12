@@ -171,8 +171,12 @@ for the comparison.
     numbers.
 - [ ] Use one flow for all substrates: prepare, run, and reduce. Use one phase
   update.
-- [ ] Remove `time.sleep` from the mesh time loop and the host
+- [x] Remove `time.sleep` from the mesh time loop and the host
   synchronisations that are not necessary.
+  - Evidence: the loop synchronises only for a trajectory or the progress
+    output. Signals are bit-identical. Speed-up on the same GPU: 8 to 22 for
+    the meshes (neuron 2.2), 1.4 to 1.5 for the analytical substrates. The GPU
+    tests take 95 s (was 280 s).
 
 Gate: all substrates agree with the Phase 0 references in statistical
 tolerance.

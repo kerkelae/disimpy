@@ -28,7 +28,7 @@ Disimpy's functionality has been validated by comparing its results to
 analytical solutions and to results from other simulators (e.g., `Camino
 <http://camino.cs.ucl.ac.uk/>`_ and `MISST
 <http://mig.cs.ucl.ac.uk/index.php?n=Tutorial.MISST>`_), and by automated
-testing (:code:`disimpy.tests`). Examples of simulations used for validation
+testing (:code:`tests/`). Examples of simulations used for validation
 are provided `here
 <https://disimpy.readthedocs.io/en/latest/validation.html>`_. However, Disimpy
 is research software and some bugs undoubtedly remain. If you find any of them

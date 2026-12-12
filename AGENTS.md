@@ -12,7 +12,8 @@ During v0.4.0 development, read `PLAN.md` before you start work.
   substrates.
 - `disimpy/simulations.py`: the `simulation` function and the CUDA kernels.
 - `disimpy/utils.py`: rotations and plots.
-- `disimpy/tests/`: tests and test data.
+- `disimpy/data/`: meshes for the tutorial.
+- `tests/`: tests. `tests/data/`: test data.
 - `docs/source/`: Sphinx documentation and notebooks.
 - `benchmarks/`: reference and benchmark scenarios, and their results.
 

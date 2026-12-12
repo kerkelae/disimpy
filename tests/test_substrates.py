@@ -1,16 +1,13 @@
 """This module contains tests of the substrates module."""
 
-import os
-import pickle
+from pathlib import Path
 
 import numpy as np
 import numpy.testing as npt
-import matplotlib.pyplot as plt
-from mpl_toolkits.mplot3d import Axes3D
-from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 
+from disimpy import substrates
 
-from .. import substrates
+DATA = Path(__file__).parent / "data"
 
 
 SEED = 123
@@ -91,13 +88,8 @@ def test_ellipsoid():
 
 
 def test_mesh():
-    mesh_path = os.path.join(
-        os.path.dirname(substrates.__file__),
-        "tests",
-        "sphere_mesh.pkl",
-    )
-    with open(mesh_path, "rb") as f:
-        example_mesh = pickle.load(f)
+    mesh_path = DATA / "sphere_mesh.npz"
+    example_mesh = np.load(mesh_path)
     faces = example_mesh["faces"]
     vertices = example_mesh["vertices"]
     npt.assert_raises(
@@ -314,25 +306,6 @@ def test__triangle_box_overlap():
     return
 
 
-def manual_test__triangle_box_overlap():
-    """Useful function for visually checking the performance of the triangle-
-    box overlap function."""
-    fig = plt.figure()
-    ax = fig.add_subplot(111, projection="3d")
-    triangle = np.random.random((3, 3)) - 0.25
-    tri = Poly3DCollection(triangle)
-    tri.set_facecolor("tab:green")
-    ax.add_collection3d(tri)
-    box = np.random.random((2, 3)) - 0.25
-    vertices, faces = substrates._aabb_to_mesh(box[0], box[1])
-    for idx in faces:
-        tri = Poly3DCollection(vertices[idx], alpha=0.5)
-        tri.set_facecolor("tab:blue")
-        ax.add_collection3d(tri)
-    ax.set_title(substrates._triangle_box_overlap(triangle, box))
-    plt.show()
-    return triangle, box
-
 
 def test__interval_sv_overlap_1d():
     xs = np.arange(11)
@@ -364,13 +337,8 @@ def test__box_subvoxel_overlap():
 
 
 def test__mesh_space_subdivision():
-    mesh_path = os.path.join(
-        os.path.dirname(substrates.__file__),
-        "tests",
-        "sphere_mesh.pkl",
-    )
-    with open(mesh_path, "rb") as f:
-        example_mesh = pickle.load(f)
+    mesh_path = DATA / "sphere_mesh.npz"
+    example_mesh = np.load(mesh_path)
     faces = example_mesh["faces"]
     vertices = example_mesh["vertices"]
     voxel_size = np.max(vertices, axis=0)
@@ -381,70 +349,12 @@ def test__mesh_space_subdivision():
     npt.assert_almost_equal(xs, np.linspace(0, voxel_size[0], n_sv[0] + 1))
     npt.assert_almost_equal(ys, np.linspace(0, voxel_size[1], n_sv[1] + 1))
     npt.assert_almost_equal(zs, np.linspace(0, voxel_size[2], n_sv[2] + 1))
-    desired_triangle_indices = np.load(
-        os.path.join(
-            os.path.dirname(substrates.__file__),
-            "tests",
-            "desired_triangle_indices.npy",
-        )
-    )
+    desired_triangle_indices = np.load(DATA / "desired_triangle_indices.npy")
     npt.assert_almost_equal(triangle_indices, desired_triangle_indices)
-    desired_subvoxel_indices = np.load(
-        os.path.join(
-            os.path.dirname(substrates.__file__),
-            "tests",
-            "desired_subvoxel_indices.npy",
-        )
-    )
+    desired_subvoxel_indices = np.load(DATA / "desired_subvoxel_indices.npy")
     npt.assert_almost_equal(subvoxel_indices, desired_subvoxel_indices)
     return
 
-
-def manual_test__mesh_space_subdivision(n_sv=np.array([3, 3, 3]), padding=np.zeros(3)):
-    """Useful function for manually visualizing subvoxel division."""
-    mesh_path = os.path.join(
-        os.path.dirname(substrates.__file__),
-        "tests",
-        "cylinder_mesh_closed.pkl",
-    )
-    with open(mesh_path, "rb") as f:
-        example_mesh = pickle.load(f)
-    faces = example_mesh["faces"]
-    vertices = example_mesh["vertices"]
-    vertices -= np.min(vertices, axis=0)
-    vertices += padding
-    voxel_size = np.max(vertices, axis=0) + padding
-    # voxel_vertices, voxel_faces = substrates._aabb_to_mesh(np.zeros(3), voxel_size)
-    # faces = np.vstack((faces, voxel_faces + len(vertices)))
-    # vertices = np.vstack((vertices, voxel_vertices))
-    # vertices, faces = substrates._aabb_to_mesh(np.zeros(3), voxel_size)
-    (
-        xs,
-        ys,
-        zs,
-        triangle_indices,
-        subvoxel_indices,
-    ) = substrates._mesh_space_subdivision(vertices, faces, voxel_size, n_sv)
-    fig = plt.figure()
-    ax = fig.add_subplot(111, projection="3d")
-    for x in range(n_sv[0]):
-        for y in range(n_sv[1]):
-            for z in range(n_sv[2]):
-                counter = 0
-                i = x * n_sv[1] * n_sv[2] + y * n_sv[2] + z
-                face_color = np.random.random(3)
-                for j in range(subvoxel_indices[i, 0], subvoxel_indices[i, 1]):
-                    counter += 1
-                    triangle = vertices[faces[triangle_indices[j]]]
-                    tri = Poly3DCollection(triangle, alpha=1)
-                    tri.set_facecolor(face_color)
-                    ax.add_collection3d(tri)
-    ax.set_xlim([0, voxel_size[0]])
-    ax.set_ylim([0, voxel_size[1]])
-    ax.set_zlim([0, voxel_size[2]])
-    fig.tight_layout()
-    plt.show()
-    return
 
 
 def test__aabb_to_mesh():

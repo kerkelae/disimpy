@@ -1,9 +1,10 @@
 """This module contains tests of the simulations module."""
 
-import os
 import math
+from importlib.resources import files
+from pathlib import Path
+
 import numba
-import pickle
 
 import numpy as np
 from numba import cuda
@@ -14,7 +15,9 @@ from numba.cuda.random import (
     xoroshiro128p_normal_float64,
 )
 
-from .. import gradients, simulations, substrates, utils
+from disimpy import gradients, simulations, substrates, utils
+
+DATA = Path(__file__).parent / "data"
 
 
 SEED = 123
@@ -427,11 +430,8 @@ def test__initial_positions_ellipsoid():
 
 def test__fill_mesh():
     n_s = int(1e4)
-    mesh_path = os.path.join(
-        os.path.dirname(simulations.__file__), "tests", "sphere_mesh.pkl"
-    )
-    with open(mesh_path, "rb") as f:
-        example_mesh = pickle.load(f)
+    mesh_path = DATA / "sphere_mesh.npz"
+    example_mesh = np.load(mesh_path)
     faces = example_mesh["faces"]
     vertices = example_mesh["vertices"]
     for n_sv in [
@@ -466,7 +466,7 @@ def example_gradient():
     return gradient, dt
 
 
-def test_free_diffusion():
+def test_free_diffusion(tmp_path):
 
     # Signal
     n_s = int(1e5)
@@ -486,9 +486,7 @@ def test_free_diffusion():
     n_t = int(1e2)
     gradient, dt = example_gradient()
     gradient, dt = gradients.interpolate_gradient(gradient, dt, n_t)
-    traj_file = os.path.join(
-        os.path.dirname(simulations.__file__), "tests", "example_traj.txt"
-    )
+    traj_file = str(tmp_path / "traj.txt")
     signals = simulations.simulation(
         n_s, diffusivity, gradient, dt, substrate, traj=traj_file
     )
@@ -500,7 +498,7 @@ def test_free_diffusion():
     return
 
 
-def test_cylinder_diffusion():
+def test_cylinder_diffusion(tmp_path):
 
     # Walker trajectories
     n_s = int(1e2)
@@ -508,9 +506,7 @@ def test_cylinder_diffusion():
     diffusivity = 2e-9
     gradient, dt = example_gradient()
     gradient, dt = gradients.interpolate_gradient(gradient, dt, n_t)
-    traj_file = os.path.join(
-        os.path.dirname(simulations.__file__), "tests", "example_traj.txt"
-    )
+    traj_file = str(tmp_path / "traj.txt")
     for radius in [1e-6, 5e-6, 1e-3]:
         substrate = substrates.cylinder(
             radius=radius, orientation=np.array([1.0, 0, 0])
@@ -540,11 +536,7 @@ def test_cylinder_diffusion():
         orientation=np.array([0, 0, 1.0]), radius=5e-6
     )
     signals = simulations.simulation(n_s, diffusivity, gradient, dt, cylinder_substrate)
-    misst_signals_path = os.path.join(
-        os.path.dirname(gradients.__file__),
-        "tests",
-        "misst_cylinder_signal_smalldelta_30ms_bigdelta_40ms_radius_5um.txt",
-    )
+    misst_signals_path = DATA / "misst_cylinder_signal_smalldelta_30ms_bigdelta_40ms_radius_5um.txt"
     misst_signals = np.loadtxt(misst_signals_path)
     npt.assert_almost_equal(signals / n_s, misst_signals, 2)
 
@@ -561,11 +553,7 @@ def test_cylinder_diffusion():
         orientation=np.array([0, 0, 1.0]), radius=5e-6
     )
     signals = simulations.simulation(n_s, diffusivity, gradient, dt, cylinder_substrate)
-    misst_signals_path = os.path.join(
-        os.path.dirname(gradients.__file__),
-        "tests",
-        "misst_cylinder_signal_smalldelta_1ms_bigdelta_40ms_radius_5um.txt",
-    )
+    misst_signals_path = DATA / "misst_cylinder_signal_smalldelta_1ms_bigdelta_40ms_radius_5um.txt"
     misst_signals = np.loadtxt(misst_signals_path)
     npt.assert_almost_equal(signals / n_s, misst_signals, 2)
 
@@ -589,7 +577,7 @@ def test_cylinder_diffusion():
     return
 
 
-def test_sphere_diffusion():
+def test_sphere_diffusion(tmp_path):
 
     # Walker trajectories
     n_s = int(1e2)
@@ -597,9 +585,7 @@ def test_sphere_diffusion():
     diffusivity = 2e-9
     gradient, dt = example_gradient()
     gradient, dt = gradients.interpolate_gradient(gradient, dt, n_t)
-    traj_file = os.path.join(
-        os.path.dirname(simulations.__file__), "tests", "example_traj.txt"
-    )
+    traj_file = str(tmp_path / "traj.txt")
     radius = 5e-6
     substrate = substrates.sphere(radius)
     signals = simulations.simulation(
@@ -625,11 +611,7 @@ def test_sphere_diffusion():
     gradient = gradients.set_b(gradient, dt, bs)
     cylinder_substrate = substrates.sphere(radius=5e-6)
     signals = simulations.simulation(n_s, diffusivity, gradient, dt, cylinder_substrate)
-    misst_signals_path = os.path.join(
-        os.path.dirname(gradients.__file__),
-        "tests",
-        "misst_sphere_signal_smalldelta_30ms_bigdelta_40ms_radius_5um.txt",
-    )
+    misst_signals_path = DATA / "misst_sphere_signal_smalldelta_30ms_bigdelta_40ms_radius_5um.txt"
     misst_signals = np.loadtxt(misst_signals_path)
     npt.assert_almost_equal(signals / n_s, misst_signals, 2)
 
@@ -644,17 +626,13 @@ def test_sphere_diffusion():
     gradient = gradients.set_b(gradient, dt, bs)
     cylinder_substrate = substrates.sphere(radius=5e-6)
     signals = simulations.simulation(n_s, diffusivity, gradient, dt, cylinder_substrate)
-    misst_signals_path = os.path.join(
-        os.path.dirname(gradients.__file__),
-        "tests",
-        "misst_sphere_signal_smalldelta_1ms_bigdelta_40ms_radius_5um.txt",
-    )
+    misst_signals_path = DATA / "misst_sphere_signal_smalldelta_1ms_bigdelta_40ms_radius_5um.txt"
     misst_signals = np.loadtxt(misst_signals_path)
     npt.assert_almost_equal(signals / n_s, misst_signals, 2)
     return
 
 
-def test_ellipsoid_diffusion():
+def test_ellipsoid_diffusion(tmp_path):
 
     # Walker trajectories
     n_s = int(1e2)
@@ -662,9 +640,7 @@ def test_ellipsoid_diffusion():
     diffusivity = 2e-9
     gradient, dt = example_gradient()
     gradient, dt = gradients.interpolate_gradient(gradient, dt, n_t)
-    traj_file = os.path.join(
-        os.path.dirname(simulations.__file__), "tests", "example_traj.txt"
-    )
+    traj_file = str(tmp_path / "traj.txt")
     radius = 5e-6
     semiaxes = np.ones(3) * radius
     substrate = substrates.ellipsoid(semiaxes)
@@ -689,13 +665,8 @@ def test_mesh_diffusion():
     n_t = int(1e3)
     diffusivity = 2e-9
 
-    mesh_path = os.path.join(
-        os.path.dirname(simulations.__file__),
-        "tests",
-        "cylinder_mesh_closed.pkl",
-    )
-    with open(mesh_path, "rb") as f:
-        example_mesh = pickle.load(f)
+    mesh_path = DATA / "cylinder_mesh_closed.npz"
+    example_mesh = np.load(mesh_path)
     faces = example_mesh["faces"]
     vertices = example_mesh["vertices"]
 
@@ -731,11 +702,7 @@ def test_mesh_diffusion():
                 )
 
                 # Compare to misst signal
-                misst_signals_path = os.path.join(
-                    os.path.dirname(gradients.__file__),
-                    "tests",
-                    "misst_cylinder_signal_smalldelta_30ms_bigdelta_40ms_radius_5um.txt",
-                )
+                misst_signals_path = DATA / "misst_cylinder_signal_smalldelta_30ms_bigdelta_40ms_radius_5um.txt"
                 misst_signals = np.loadtxt(misst_signals_path)
                 npt.assert_almost_equal(signals / n_s, misst_signals, 2)
 
@@ -762,13 +729,8 @@ def test_mesh_diffusion():
                 )
 
     # Test with a periodic mesh
-    mesh_path = os.path.join(
-        os.path.dirname(simulations.__file__),
-        "tests",
-        "cylinder_mesh_open.pkl",
-    )
-    with open(mesh_path, "rb") as f:
-        example_mesh = pickle.load(f)
+    mesh_path = DATA / "cylinder_mesh_open.npz"
+    example_mesh = np.load(mesh_path)
     faces = example_mesh["faces"]
     vertices = example_mesh["vertices"]
     init_pos = np.zeros((n_s, 3)) + np.array([5e-6, 5e-6, 12.5e-6])
@@ -816,11 +778,8 @@ def test_mesh_diffusion():
     n_t = int(1e2)
     gradient = np.ones((1, n_t, 3))
     for dt in [1e-5, 1e-3, 1e-1]:
-        mesh_path = os.path.join(
-            os.path.dirname(simulations.__file__), "tests", "neuron-model.pkl"
-        )
-        with open(mesh_path, "rb") as f:
-            example_mesh = pickle.load(f)
+        mesh_path = files("disimpy") / "data" / "neuron_mesh.npz"
+        example_mesh = np.load(mesh_path)
         faces = example_mesh["faces"]
         vertices = example_mesh["vertices"]
         substrate = substrates.mesh(vertices, faces, init_pos="intra", periodic=True)

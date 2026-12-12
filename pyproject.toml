@@ -34,4 +34,4 @@ docs = ["furo", "ipython", "matplotlib>=3.8", "nbsphinx", "sphinx>=7"]
 dev = [{ include-group = "test" }, { include-group = "docs" }]
 
 [tool.pytest.ini_options]
-testpaths = ["disimpy/tests"]
+testpaths = ["tests"]

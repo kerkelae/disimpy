@@ -200,7 +200,12 @@ Each fix has a test that fails before the fix.
   - Evidence: the kernel reflects on the 12 boundary triangles. New test: with
     `perm_prob=1.0`, all walkers stay in the voxel (fails before the fix). The
     benchmark signals do not change (the permeable scenarios are periodic).
-- [ ] Confine walkers that start on voxel faces, edges, or corners.
+- [x] Confine walkers that start on voxel faces, edges, or corners.
+  - Evidence: before, 48 to 89 % of the walkers that start on the faces,
+    edges, or corners of a non-periodic voxel left it. The collision check does
+    not detect a boundary at distance 0. Now positions on the boundary move
+    `epsilon` into the voxel, and positions outside the voxel raise
+    `ValueError`. New test. The benchmark signals do not change.
 - [ ] Inside test for `init_pos="intra"` and `"extra"`: ray parity is not
   reliable on edges and vertices, and the number of intersections has a hard
   limit of 1000. Examine #38.

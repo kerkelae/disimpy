@@ -539,6 +539,19 @@ def test_time_grid():
         npt.assert_allclose(signals[m] / n_walkers, desired, atol=0.015)
 
 
+def test_permeable_mesh_voxel_boundaries():
+    # The voxel boundaries of a non-periodic mesh are impermeable
+    mesh = np.load(DATA / "sphere_mesh.npz")
+    substrate = substrates.mesh(
+        mesh["vertices"], mesh["faces"], periodic=False, perm_prob=1.0, quiet=True
+    )
+    gradient, dt = example_gradient()
+    _, positions = simulations.simulation(
+        int(1e4), 2e-9, gradient, dt, substrate, final_pos=True, quiet=True
+    )
+    npt.assert_equal(np.all((positions > 0) & (positions < substrate.voxel_size)), True)
+
+
 def test_free_diffusion(tmp_path):
 
     # Signal

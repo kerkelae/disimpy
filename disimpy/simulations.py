@@ -885,8 +885,10 @@ def _cuda_step_mesh(
     n_sv,
     epsilon,
     perm_prob,
+    n_membrane,
 ):
-    """Kernel function for diffusion restricted by a triangular mesh."""
+    """Kernel function for diffusion restricted by a triangular mesh. The
+    triangles with an index of `n_membrane` or more are voxel boundaries."""
 
     thread_id = cuda.grid(1)
     if thread_id >= positions.shape[0]:
@@ -973,7 +975,7 @@ def _cuda_step_mesh(
             _cuda_get_triangle(closest_triangle_index, vertices, faces, triangle)
             _cuda_triangle_normal(triangle, normal)
             a, b, _, _ = _philox(thread_id, t, iter_idx, 0, seed)
-            if perm_prob < _uniform(a, b):
+            if closest_triangle_index >= n_membrane or perm_prob < _uniform(a, b):
                 _cuda_reflection(r0, step, min_d, normal, epsilon)
             else:
                 _cuda_crossing(r0, step, min_d, normal, epsilon)
@@ -1213,6 +1215,7 @@ def simulation(
             cuda.to_device(substrate.n_sv, stream=stream),
             epsilon,
             substrate.perm_prob,
+            len(substrate.faces) - (0 if substrate.periodic else 12),
         )
 
     else:

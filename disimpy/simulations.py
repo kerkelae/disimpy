@@ -472,10 +472,10 @@ _N_BUFFER = 16
 def _cuda_update_phases(phases, gradient, active, buffer, walker, t0, t1, dt):
     """Add the phases at time points `t0` to `t1 - 1` (trapezoidal rule)."""
     for m in range(gradient.shape[0]):
-        phase = phases[m, walker]
+        phase = phases[m, walker] if t0 > 0 else 0.0
         for t in range(t0, t1):
             if active[t]:
-                w = 0.5 if t == gradient.shape[1] - 1 else 1.0
+                w = 0.5 if t == 0 or t == gradient.shape[1] - 1 else 1.0
                 phase += (
                     w
                     * GAMMA
@@ -496,7 +496,7 @@ def _kernel(step_function):
     def kernel(
         positions, gradient, active, phases, iter_exc, seed, t0, t1, step_l, dt, args
     ):
-        """Move the walkers from time point `t0 - 1` to `t1 - 1`."""
+        """Move the walkers to time points `t0` to `t1 - 1`."""
         walker = cuda.grid(1)
         if walker >= positions.shape[0]:
             return
@@ -508,9 +508,10 @@ def _kernel(step_function):
         for c0 in range(t0, t1, _N_BUFFER):
             c1 = min(c0 + _N_BUFFER, t1)
             for t in range(c0, c1):
-                _cuda_random_step(step, seed, walker, t)
-                if step_function(r0, step, step_l, seed, walker, t, args):
-                    iter_exc[walker] = True
+                if t > 0:
+                    _cuda_random_step(step, seed, walker, t)
+                    if step_function(r0, step, step_l, seed, walker, t, args):
+                        iter_exc[walker] = True
                 for i in range(3):
                     buffer[t - c0, i] = r0[i]
             _cuda_update_phases(phases, gradient, active, buffer, walker, c0, c1, dt)
@@ -707,6 +708,22 @@ def _cuda_step_mesh(r0, step, step_l, seed, walker, t, args):
     for i in range(3):
         r0[i] = r0[i] + step[i] * step_l
     return iter_idx >= max_iter
+
+
+@cuda.jit()
+def _cuda_signals(phases, iter_exc, partial_sums):
+    """Replace the phases with the signals and add them to `partial_sums`."""
+    thread_id = cuda.grid(1)
+    if thread_id >= partial_sums.shape[1]:
+        return
+    for m in range(phases.shape[0]):
+        partial_sum = 0.0
+        for i in range(thread_id, phases.shape[1], partial_sums.shape[1]):
+            signal = math.nan if iter_exc[i] else math.cos(phases[m, i])
+            phases[m, i] = signal
+            if not math.isnan(signal):
+                partial_sum += signal
+        partial_sums[m, thread_id] = partial_sum
 
 
 _cuda_kernel_free = _kernel(_cuda_step_free)
@@ -960,17 +977,14 @@ def simulation(
 
     # Run the simulation
     positions = np.ascontiguousarray(positions, dtype=np.float64)
-    if traj:
-        _write_traj(traj, "w", positions)
     d_positions = cuda.to_device(positions, stream=stream)
     d_gradient = cuda.to_device(gradient, stream=stream)
-    phases = 0.5 * GAMMA * dt * gradient[:, 0, :] @ positions.T
-    d_phases = cuda.to_device(phases, stream=stream)
+    d_phases = cuda.device_array((gradient.shape[0], n_walkers), stream=stream)
     # Skip the time points at which all gradients are zero
     d_active = cuda.to_device(np.any(gradient != 0, axis=(0, 2)), stream=stream)
 
     # Run each kernel for about 0.1 s to stay below the display watchdog limit
-    t0 = 1
+    t0 = 0
     n_steps = 1
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", "Grid size", module="numba_cuda_mlir")
@@ -993,7 +1007,7 @@ def simulation(
             stream.synchronize()
             if traj:
                 positions = d_positions.copy_to_host(stream=stream)
-                _write_traj(traj, "a", positions)
+                _write_traj(traj, "w" if t0 == 0 else "a", positions)
             else:
                 duration = time.perf_counter() - start
                 n_steps = max(1, min(2 * n_steps, int(n_steps * 0.1 / duration)))
@@ -1001,6 +1015,16 @@ def simulation(
                 sys.stdout.write(f"\r{np.round((t1 / gradient.shape[1]) * 100, 1)}%")
                 sys.stdout.flush()
             t0 = t1
+
+        # Each thread sums the signals of every `n_threads`-th walker
+        n_threads = min(n_walkers, 2**15)
+        d_partial_sums = cuda.device_array(
+            (gradient.shape[0], n_threads), stream=stream
+        )
+        _cuda_signals[math.ceil(n_threads / bs), bs, stream](
+            d_phases, d_iter_exc, d_partial_sums
+        )
+        stream.synchronize()
 
     # Check if the intersection algorithm iteration limit was exceeded
     iter_exc = d_iter_exc.copy_to_host(stream=stream)
@@ -1012,12 +1036,10 @@ def simulation(
             stacklevel=2,
         )
 
-    # Calculate the signals
-    phases = d_phases.copy_to_host(stream=stream)
-    phases[:, iter_exc] = np.nan
-    signals = np.cos(phases)
-    if not all_signals:
-        signals = np.nansum(signals, axis=1)
+    if all_signals:
+        signals = d_phases.copy_to_host(stream=stream)
+    else:
+        signals = d_partial_sums.copy_to_host(stream=stream).sum(axis=1)
     if not quiet:
         sys.stdout.write("\rSimulation finished\n")
         sys.stdout.flush()

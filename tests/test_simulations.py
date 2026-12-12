@@ -503,6 +503,42 @@ def example_gradient():
     return gradient, dt
 
 
+def test_time_grid():
+    # The walkers start at time point 0 and take one step between two time
+    # points. The phase is the trapezoidal sum over the time points. For walkers
+    # that do not hit a surface, the exact signal of this scheme is
+    # cos(q_total . r_0) prod_j sinc(l |Q_j|).
+    n_walkers = int(1e5)
+    diffusivity = 2e-9
+    dt = 8e-5
+    gradient = np.zeros((2, 5, 3))
+    gradient[0, :, 0] = 10 * np.array([1.0, 2.0, -1.0, 0.5, 3.0])
+    gradient[1, :, 1] = 10 * np.array([3.0, 0.5, -1.0, 2.0, 1.0])
+    mesh = np.load(DATA / "sphere_mesh.npz")
+    r_0 = np.array([5e-6, 5e-6, 5e-6])
+    substrate = substrates.mesh(
+        mesh["vertices"],
+        mesh["faces"],
+        periodic=True,
+        init_pos=np.tile(r_0, (n_walkers, 1)),
+    )
+    signals = simulations.simulation(
+        n_walkers, diffusivity, gradient, dt, substrate, quiet=True
+    )
+    w = np.array([0.5, 1, 1, 1, 0.5])[:, np.newaxis]
+    step_l = np.sqrt(6 * diffusivity * dt)
+    for m in range(2):
+        q_total = gradients.GAMMA * dt * np.sum(w * gradient[m], axis=0)
+        Q = [
+            gradients.GAMMA * dt * np.sum(w[j + 1 :] * gradient[m, j + 1 :], axis=0)
+            for j in range(4)
+        ]
+        desired = np.cos(q_total @ r_0) * np.prod(
+            np.sinc(step_l * np.linalg.norm(Q, axis=1) / np.pi)
+        )
+        npt.assert_allclose(signals[m] / n_walkers, desired, atol=0.015)
+
+
 def test_free_diffusion(tmp_path):
 
     # Signal
@@ -528,8 +564,8 @@ def test_free_diffusion(tmp_path):
         n_s, diffusivity, gradient, dt, substrate, traj=traj_file
     )
     trajectories = np.loadtxt(traj_file)
-    npt.assert_equal(trajectories.shape, (n_t + 1, n_s * 3))
-    trajectories = trajectories.reshape((n_t + 1, n_s, 3))
+    npt.assert_equal(trajectories.shape, (n_t, n_s * 3))
+    trajectories = trajectories.reshape((n_t, n_s, 3))
     npt.assert_equal(np.prod(trajectories[0, :, :] == 0), 1)
     npt.assert_almost_equal(np.mean(trajectories[-1], axis=0), 0, 5)
     return
@@ -551,7 +587,7 @@ def test_cylinder_diffusion(tmp_path):
         signals = simulations.simulation(
             n_s, diffusivity, gradient, dt, substrate, traj=traj_file
         )
-        trajectories = np.loadtxt(traj_file).reshape((n_t + 1, n_s, 3))
+        trajectories = np.loadtxt(traj_file).reshape((n_t, n_s, 3))
         max_pos = np.max(np.linalg.norm(trajectories[..., 1::], axis=2))
         npt.assert_equal(max_pos < radius, True)
         npt.assert_almost_equal(max_pos, radius)
@@ -632,7 +668,7 @@ def test_sphere_diffusion(tmp_path):
     signals = simulations.simulation(
         n_s, diffusivity, gradient, dt, substrate, traj=traj_file
     )
-    trajectories = np.loadtxt(traj_file).reshape((n_t + 1, n_s, 3))
+    trajectories = np.loadtxt(traj_file).reshape((n_t, n_s, 3))
     max_pos = np.max(np.linalg.norm(trajectories, axis=2))
     npt.assert_equal(max_pos < radius, True)
     npt.assert_almost_equal(max_pos, radius)
@@ -692,7 +728,7 @@ def test_ellipsoid_diffusion(tmp_path):
     signals = simulations.simulation(
         n_s, diffusivity, gradient, dt, substrate, traj=traj_file
     )
-    trajectories = np.loadtxt(traj_file).reshape((n_t + 1, n_s, 3))
+    trajectories = np.loadtxt(traj_file).reshape((n_t, n_s, 3))
     max_pos = np.max(np.linalg.norm(trajectories, axis=2))
     npt.assert_equal(max_pos < radius, True)
     npt.assert_almost_equal(max_pos, radius)

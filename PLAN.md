@@ -1,6 +1,6 @@
 # Plan for v0.4.0
 
-Status: Phase 2. Phase 1 waits for the owner steps. Base branch:
+Status: Phase 3. Phase 1 waits for the owner steps. Base branch:
 `release/v0.4.0`. Updated: 12 December 2026.
 
 ## Goals
@@ -24,7 +24,7 @@ Status: Phase 2. Phase 1 waits for the owner steps. Base branch:
 - Runtime dependencies: NumPy and Numba-CUDA-MLIR. Numba stays only while the
   mesh preparation needs it. Matplotlib becomes the optional `plot` extra.
 - Tests: CI runs the CPU tests. The GPU tests run locally on a physical GPU.
-- Trajectories: one `.npy` file with shape `(n_t + 1, n_walkers, 3)`, written
+- Trajectories: one `.npy` file with shape `(n_t, n_walkers, 3)`, written
   in chunks with `numpy.lib.format.open_memmap`. This replaces the text file.
 - Seeded results can change if they are correct.
 - Releases: tag `vX.Y.Z` on `main`. GitHub Actions builds the sdist and the
@@ -188,9 +188,13 @@ tolerance.
 
 Each fix has a test that fails before the fix.
 
-- [ ] Time grid: `gradients.py` integrates q and b over `n_t - 1` intervals.
+- [x] Time grid: `gradients.py` integrates q and b over `n_t - 1` intervals.
   `simulation` does `n_t` steps and uses the position after each step for the
   phase. Define one time grid and use it everywhere.
+  - Evidence: the walkers are at the `n_t` time points and take `n_t - 1`
+    steps. The phase is the trapezoidal sum, as in `calc_q` and `calc_b`. New
+    test: the exact signal of this scheme on a 5-point grid (old code: 0.513,
+    exact: -0.730). `run.py --compare` against `main.json`: max |z| = 1.28.
 - [ ] `perm_prob` also applies to the voxel boundaries of non-periodic meshes,
   so walkers can leave the voxel. Apply it only to the mesh triangles.
 - [ ] Confine walkers that start on voxel faces, edges, or corners.

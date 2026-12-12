@@ -1,6 +1,7 @@
 # Plan for v0.4.0
 
-Status: Phase 0. Base branch: `release/v0.4.0`. Updated: 12 December 2026.
+Status: Phase 2. Phase 1 waits for the owner steps. Base branch:
+`release/v0.4.0`. Updated: 12 December 2026.
 
 ## Goals
 
@@ -141,8 +142,9 @@ Gate: the references and the benchmark results are recorded.
   PyPI and TestPyPI.
   - Evidence: `.github/workflows/release.yml` runs on `v*` tags. Pre-release
     tags publish only to TestPyPI. A version that is not `X.Y.Z` (for example
-    `0.4.0.dev0` or `0.4.0rc1`) is a pre-release. `actionlint` and `zizmor` pass. The
-    publishers and the `testpypi` and `pypi` environments are still to do.
+    `0.4.0.dev0` or `0.4.0rc1`) is a pre-release. `actionlint` and `zizmor`
+    pass. The publishers and the `testpypi` and `pypi` environments are still
+    to do.
 - [x] Rename `license.txt` to `LICENSE`. Check the name of the Read the Docs
   configuration file. Add `CITATION.cff` for the JOSS paper.
   - Evidence: `.readthedocs.yaml` is the documented name. `cffconvert

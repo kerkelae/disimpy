@@ -48,19 +48,59 @@ Do each work item in this sequence:
 
 ### 0. Baseline
 
-- [ ] Make a Numba-CUDA-MLIR environment for the RTX 5070 Laptop GPU (compute
+- [x] Make a Numba-CUDA-MLIR environment for the RTX 5070 Laptop GPU (compute
   capability 12.0). Record the GPU, driver, CUDA, Python, and package
   versions.
-- [ ] Find out if Numba-CUDA-MLIR has a CPU simulator and if its `random`
+  - Evidence: driver 595.99.02 (CUDA 13.2), 12 GB. Conda env `disimpy`:
+    Python 3.15.2, NumPy 2.5.5, numba-cuda-mlir 0.6.1 with `cu13`
+    (cuda-toolkit 13.5.1). Baseline env `disimpy-baseline`: Python 3.12.16,
+    NumPy 2.2.6, Numba 0.68.1, numba-cuda 0.30.4 with `cu12` (cuda-toolkit
+    12.9.2).
+  - Evidence: the built-in Numba CUDA target cannot use the `cu13` wheels.
+    NVVM 13.5 makes PTX 9.5, and driver 595 accepts PTX 9.2 or lower.
+    Numba-CUDA-MLIR has no such problem.
+- [x] Find out if Numba-CUDA-MLIR has a CPU simulator and if its `random`
   module is deprecated. Make sure that local arrays, device functions,
   streams, and atomics work as in Numba-CUDA.
-- [ ] Run the test suite of `main` with the current backend. Record the
+  - Evidence: there is no CPU simulator. `cuda.random` is not supported: its
+    functions are plain Python and do not compile in a kernel ("Untyped
+    global name"). FP64 local arrays, device functions, streams, and
+    `cuda.atomic.add` work. A Philox4x32-10 generator written as device
+    functions compiles and gives correct moments for 10^6 unit steps.
+    Proposal for Phase 2: Philox, keyed by the seed and the walker index,
+    counter from the time step. It needs no state array, and results do not
+    depend on the block size.
+- [x] Run the test suite of `main` with the current backend. Record the
   failures.
-- [ ] Record reference signals and tolerances for free, sphere, cylinder,
+  - Evidence: NumPy 2.5 removed `np.trapz`, so 6 gradient tests and 2
+    simulation tests fail. In `disimpy-baseline`: 32 passed, 12 failed. All
+    substrate simulation tests pass. The 12 device-function unit tests fail
+    because they give host arrays to a kernel on a stream, and numba-cuda
+    0.30 rejects this ("NumPy only supports stream=None").
+- [x] Record reference signals and tolerances for free, sphere, cylinder,
   ellipsoid, periodic mesh, non-periodic mesh, and permeable mesh substrates.
   Use analytical solutions where they exist.
-- [ ] Add `benchmarks/` with fixed scenarios, including one large mesh. Record
+  - Evidence: `benchmarks/results/main.json` (commit f1d9742, 10^4 walkers,
+    1000 time steps, 100 b-values to 3 ms/µm²). Maximum absolute error
+    against the reference: free 0.004; sphere and cylinder against MISST
+    0.001 to 0.009; isotropic ellipsoid against the sphere 0.001; periodic
+    and non-periodic cylinder mesh against MISST 0.002; fully permeable mesh
+    against free 0.003.
+  - Tolerance for Phase 2: |z| < 5 for each signal, from the standard errors
+    of both runs (`run.py --compare`).
+- [x] Add `benchmarks/` with fixed scenarios, including one large mesh. Record
   the run times and the GPU memory use. Set a target for mesh size.
+  - Evidence: `python benchmarks/run.py OUTPUT.json` takes approximately
+    2.5 minutes. Analytical substrates: 0.10 to 0.14 s. Every mesh takes
+    approximately 11 s (588 to 81 920 triangles), and 10 s of this is the
+    `time.sleep(1e-2)` in each time step. Neuron mesh (29 688 triangles):
+    21 s. Peak memory: 150 MiB (analytical) and 540 MiB (meshes).
+  - Evidence: with `init_pos="intra"`, a non-periodic mesh, and the default
+    `n_sv`, `_fill_mesh` did not finish in 9 minutes. A Python loop removes
+    the voxel-boundary triangles from the subvoxel lists. The benchmark uses
+    `n_sv=(10, 10, 25)` for this scenario.
+  - Target: 10^7 triangles and 10^6 walkers on a 12 GB GPU. Measure this
+    target separately in Phase 4, outside the quick benchmark.
 
 Gate: the references and the benchmark results are recorded.
 

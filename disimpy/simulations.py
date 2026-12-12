@@ -47,11 +47,10 @@ def _cuda_cross_product(a, b, c):
     c[0] = a[1] * b[2] - a[2] * b[1]
     c[1] = a[2] * b[0] - a[0] * b[2]
     c[2] = a[0] * b[1] - a[1] * b[0]
-    return
 
 
 @cuda.jit(device=True)
-def _cuda_normalize_vector(v):
+def _cuda_normalise_vector(v):
     """Scale 1D array of length 3 so that it has unit length.
 
     Parameters
@@ -65,7 +64,6 @@ def _cuda_normalize_vector(v):
     length = math.sqrt(_cuda_dot_product(v, v))
     for i in range(3):
         v[i] = v[i] / length
-    return
 
 
 @cuda.jit(device=True)
@@ -87,8 +85,7 @@ def _cuda_triangle_normal(triangle, normal):
         v[i] = triangle[0, i] - triangle[1, i]
         k[i] = triangle[0, i] - triangle[2, i]
     _cuda_cross_product(v, k, normal)
-    _cuda_normalize_vector(normal)
-    return
+    _cuda_normalise_vector(normal)
 
 
 @cuda.jit(device=True)
@@ -109,7 +106,6 @@ def _cuda_get_triangle(i, vertices, faces, triangle):
     for a in range(3):
         for b in range(3):
             triangle[a, b] = vertices[faces[i, a], b]
-    return
 
 
 @cuda.jit(device=True)
@@ -171,7 +167,6 @@ def _cuda_mat_mul(R, v):
     rotated_v[2] = R[2, 0] * v[0] + R[2, 1] * v[1] + R[2, 2] * v[2]
     for i in range(3):
         v[i] = rotated_v[i]
-    return
 
 
 @cuda.jit(device=True)
@@ -319,10 +314,9 @@ def _cuda_reflection(r0, step, d, normal, epsilon):
         dp = _cuda_dot_product(v, normal)
     for i in range(3):
         step[i] = (v[i] - 2 * dp * normal[i] + intersection[i]) - intersection[i]
-    _cuda_normalize_vector(step)
+    _cuda_normalise_vector(step)
     for i in range(3):  # Move walker slightly away from the surface
         r0[i] = intersection[i] + epsilon * normal[i]
-    return
 
 
 @cuda.jit(device=True)
@@ -354,14 +348,12 @@ def _cuda_crossing(r0, step, d, normal, epsilon):
             normal[i] *= -1
     for i in range(3):  # Move walker slightly away from the surface
         r0[i] = intersection[i] + epsilon * normal[i]
-    return
 
 
 @numba.jit(nopython=True)
 def _set_seed(seed):
     """Set the pseudorandom number generator seed for compiled functions."""
     np.random.seed(seed)
-    return
 
 
 @numba.jit(nopython=True)
@@ -503,7 +495,6 @@ def _cuda_fill_mesh(
         if n_intersections % 2 == 0:  # Point is outside the surface
             for i in range(3):
                 points[thread_id, i] = point[i]
-    return
 
 
 def _fill_mesh(n_points, substrate, intra, seed, cuda_bs=128):
@@ -569,40 +560,6 @@ def _fill_mesh(n_points, substrate, intra, seed, cuda_bs=128):
                 points_sampled = True
             n_round += 1
     return points[0:n_points]
-
-
-def _aabb_to_mesh(a, b):
-    """Return a triangular mesh that corresponds to an axis-aligned bounding
-    box defined by points a and b."""
-    vertices = np.array(
-        [
-            [a[0], a[1], a[2]],
-            [b[0], a[1], a[2]],
-            [b[0], b[1], a[2]],
-            [b[0], b[1], b[2]],
-            [a[0], b[1], b[2]],
-            [a[0], a[1], b[2]],
-            [a[0], b[1], a[2]],
-            [b[0], a[1], b[2]],
-        ]
-    )
-    faces = np.array(
-        [
-            [0, 1, 2],
-            [0, 6, 2],
-            [5, 7, 3],
-            [5, 4, 3],
-            [1, 2, 3],
-            [1, 7, 3],
-            [0, 6, 4],
-            [0, 5, 4],
-            [0, 1, 7],
-            [0, 5, 7],
-            [6, 2, 3],
-            [6, 4, 3],
-        ]
-    )
-    return vertices, faces
 
 
 @cuda.jit(device=True)
@@ -731,7 +688,7 @@ def _cuda_step_sphere(
             normal = cuda.local.array(3, float64)
             for i in range(3):
                 normal[i] = -(r0[i] + d * step[i])
-            _cuda_normalize_vector(normal)
+            _cuda_normalise_vector(normal)
             _cuda_reflection(r0, step, d, normal, epsilon)
             step_l -= d + epsilon
         else:
@@ -777,7 +734,7 @@ def _cuda_step_cylinder(
             normal[0] = 0
             for i in range(1, 3):
                 normal[i] = -(r0[i] + d * step[i])
-            _cuda_normalize_vector(normal)
+            _cuda_normalise_vector(normal)
             _cuda_reflection(r0, step, d, normal, epsilon)
             step_l -= d + epsilon
         else:
@@ -824,7 +781,7 @@ def _cuda_step_ellipsoid(
             normal = cuda.local.array(3, float64)
             for i in range(3):
                 normal[i] = -(r0[i] + d * step[i]) / semiaxes[i] ** 2
-            _cuda_normalize_vector(normal)
+            _cuda_normalise_vector(normal)
             _cuda_reflection(r0, step, d, normal, epsilon)
             step_l -= d + epsilon
         else:
@@ -993,7 +950,6 @@ def _write_traj(traj, mode, positions):
     with open(traj, mode) as f:
         [f.write(str(i) + " ") for i in positions.ravel()]
         f.write("\n")
-    return
 
 
 def simulation(

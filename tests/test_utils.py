@@ -22,4 +22,3 @@ def test_vec2vec_rotmat():
         a /= np.linalg.norm(a)
         b /= np.linalg.norm(b)
         npt.assert_array_almost_equal(a, b)
-    return

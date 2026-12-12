@@ -425,7 +425,7 @@ def _box_subvoxel_overlap(box, xs, ys, zs):
     -------
     numpy.ndarray
     """
-    subvoxels = np.zeros((3, 2), dtype=np.int32)
+    subvoxels = np.zeros((3, 2), dtype=np.int64)
     for i, a in enumerate([xs, ys, zs]):
         subvoxels[i] = _interval_sv_overlap(a, box[0, i], box[1, i])
     return subvoxels
@@ -498,8 +498,8 @@ def _mesh_space_subdivision(vertices, faces, voxel_size, n_sv):
         subvoxel_indices[i, 0] = counter
         subvoxel_indices[i, 1] = counter + len(triangles)
         counter += len(triangles)
-    triangle_indices = np.array(triangle_indices).astype(int)
-    subvoxel_indices = subvoxel_indices.astype(int)
+    triangle_indices = np.array(triangle_indices, dtype=np.int64)
+    subvoxel_indices = subvoxel_indices.astype(np.int64)
     return xs, ys, zs, triangle_indices, subvoxel_indices
 
 

@@ -30,7 +30,6 @@ def test_interpolate_gradient():
     npt.assert_almost_equal(
         gradients.calc_b(interp_g, interp_dt) / gradients.calc_b(gradient, dt), 1
     )
-    return
 
 
 def test_calc_q():
@@ -42,14 +41,12 @@ def test_calc_q():
             q[:, i - 1, :],
             gradients.GAMMA * np.trapezoid(gradient[:, 0:i, :], dx=dt, axis=1),
         )
-    return
 
 
 def test_calc_b():
     gradient, dt = example_gradient()
     b = gradients.calc_b(gradient, dt)
     npt.assert_almost_equal(b / 1.07507347e10, 1)
-    return
 
 
 def test_set_b():
@@ -65,7 +62,6 @@ def test_set_b():
     npt.assert_raises(ValueError, gradients.set_b, gradient=gradient, dt=dt, b=-1)
     npt.assert_raises(ValueError, gradients.set_b, gradient=gradient, dt=-dt, b=1)
     npt.assert_raises(TypeError, gradients.set_b, gradient="g", dt=dt, b=1)
-    return
 
 
 def test_rotate_gradient():
@@ -78,7 +74,6 @@ def test_rotate_gradient():
     npt.assert_almost_equal(k / np.linalg.norm(k), d / np.linalg.norm(d))
     Rs = np.ones((1, 3, 3))
     npt.assert_raises(ValueError, gradients.rotate_gradient, gradient=gradient, Rs=Rs)
-    return
 
 
 def test_pgse():
@@ -140,4 +135,3 @@ def test_load_camino_scheme_file():
     )
     npt.assert_almost_equal(gradient_camino, gradient)
     npt.assert_almost_equal(dt_camino, dt)
-    return

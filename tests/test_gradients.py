@@ -84,36 +84,44 @@ def test_rotate_gradient():
 def test_pgse():
     delta = 15e-3
     DELTA = 50e-3
-    bvals = np.array([1e9, 2e9, 3e9])
-    bvecs = np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]])
-    n_t = int(1e4)
-    gradient, dt = gradients.pgse(delta, DELTA, n_t, bvals, bvecs)
-    npt.assert_equal(gradient.shape, (len(bvals), n_t, 3))
-    npt.assert_equal(np.all(gradient[:, 0, :] == 0), True)
-    npt.assert_equal(np.all(gradient[:, -1, :] == 0), True)
-    npt.assert_almost_equal(np.sum(gradient, axis=1), 0)
-    for i in range(3):
+    bvals = np.array([0, 1e9, 2e9, 3e9])
+    bvecs = np.array([[0, 0, 0], [1.0, 0.0, 0.0], [0.0, 2.0, 0.0], [1.0, 1.0, 1.0]])
+    for n_t in [57, 1000]:
+        gradient, dt = gradients.pgse(delta, DELTA, n_t, bvals, bvecs)
+        npt.assert_equal(gradient.shape, (len(bvals), n_t, 3))
+        npt.assert_almost_equal(dt, (delta + DELTA) / (n_t - 1))
+        npt.assert_equal(np.all(gradient[0] == 0), True)
+        npt.assert_allclose(gradients.calc_b(gradient, dt), bvals, rtol=1e-12)
         npt.assert_almost_equal(
-            np.sum(
-                np.abs(gradient[i, 0 : int(n_t / 2), :]) > np.finfo(float).resolution
-            )
-            * dt,
-            delta,
-            5,
+            gradient[1:, 0] / np.linalg.norm(gradient[1:, 0], axis=1)[:, np.newaxis],
+            bvecs[1:] / np.linalg.norm(bvecs[1:], axis=1)[:, np.newaxis],
         )
-        npt.assert_almost_equal(
-            np.sum(
-                np.abs(gradient[i, int(n_t / 2) : :, :]) > np.finfo(float).resolution
-            )
-            * dt,
-            delta,
-            5,
+        # The area of each pulse is delta and the waveform is refocused
+        q = gradients.calc_q(gradient, dt)
+        G = np.linalg.norm(gradient[1:, 0], axis=1)
+        npt.assert_allclose(
+            np.linalg.norm(q[1:, (n_t - 1) // 2], axis=1),
+            gradients.GAMMA * G * delta,
+            rtol=1e-12,
         )
-    npt.assert_almost_equal(gradients.calc_b(gradient, dt) / 1e9, bvals / 1e9)
-    npt.assert_almost_equal(
-        gradient[:, 1] / np.linalg.norm(gradient[:, 1], axis=1), bvecs
+        npt.assert_allclose(q[:, -1] / (gradients.GAMMA * 1e-3), 0, atol=1e-12)
+    # The amplitude agrees with b = gamma^2 G^2 delta^2 (DELTA - delta / 3)
+    gradient, dt = gradients.pgse(delta, DELTA, 1000, bvals, bvecs)
+    npt.assert_allclose(
+        np.linalg.norm(gradient[1:, 0], axis=1),
+        np.sqrt(bvals[1:] / (gradients.GAMMA**2 * delta**2 * (DELTA - delta / 3))),
+        rtol=1e-5,
     )
-    return
+    for args, error in [
+        ((0, DELTA, 100, bvals, bvecs), ValueError),
+        ((delta, delta / 2, 100, bvals, bvecs), ValueError),
+        ((delta, DELTA, 1, bvals, bvecs), ValueError),
+        ((delta, DELTA, 100, -bvals, bvecs), ValueError),
+        ((delta, DELTA, 100, bvals, bvecs[:2]), ValueError),
+        ((delta, DELTA, 100, bvals[::-1], bvecs), ValueError),
+        ((delta, DELTA, 100.0, bvals, bvecs), TypeError),
+    ]:
+        npt.assert_raises(error, gradients.pgse, *args)
 
 
 def test_load_camino_scheme_file():

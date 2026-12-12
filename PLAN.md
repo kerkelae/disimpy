@@ -206,9 +206,18 @@ Each fix has a test that fails before the fix.
     not detect a boundary at distance 0. Now positions on the boundary move
     `epsilon` into the voxel, and positions outside the voxel raise
     `ValueError`. New test. The benchmark signals do not change.
-- [ ] Inside test for `init_pos="intra"` and `"extra"`: ray parity is not
+- [x] Inside test for `init_pos="intra"` and `"extra"`: ray parity is not
   reliable on edges and vertices, and the number of intersections has a hard
   limit of 1000. Examine #38.
+  - Evidence: the kernel counts each intersection only in the subvoxel that
+    contains it, so it needs no list of triangles and no limit. It skips the
+    voxel-boundary triangles, so the Python loop that removed them is gone.
+    New test with 600 slabs: before, no point was in the first sixth of the
+    slabs (expected 1/6). A non-periodic `intra` fill with the default `n_sv`
+    takes 0.9 s (Phase 0: more than 9 minutes). Mesh GPU memory: 160 to
+    170 MiB (was 520 to 540 MiB). Benchmark signals do not change. Edge and
+    vertex hits have probability 0 for random points. #38 has no
+    reproducible example.
 - [ ] Change the default `seed` to `None` (#25).
 - [ ] Remove the package-wide warning filters (#28).
 - [ ] Validation: accept all real numbers and real arrays. Use the error

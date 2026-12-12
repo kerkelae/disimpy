@@ -446,10 +446,11 @@ def _cuda_fill_mesh(
     ys,
     zs,
     n_sv,
+    n_membrane,
 ):
-    """Kernel function for efficiently sampling points from a uniform
-    distribution inside or outside the surface defined by the triangular
-    mesh."""
+    """Kernel function for sampling points from a uniform distribution inside or
+    outside the surface of the triangles with an index smaller than
+    `n_membrane`."""
 
     thread_id = cuda.grid(1)
     if thread_id >= points.shape[0] or points[thread_id, 0] != math.inf:
@@ -476,35 +477,23 @@ def _cuda_fill_mesh(
     uls[1] = _ul_subvoxel_overlap(ys, point[1], point[1] + ray[1])
     uls[2] = _ul_subvoxel_overlap(zs, point[2], point[2] + ray[2])
 
-    # Keep track of the number of intersections and the triangles. The max
-    # number of intersections allowed is 1000. Increase this number for very
-    # complex meshes.
+    # Count the intersections with the mesh triangles. Count each intersection
+    # only in the subvoxel that contains it, because a triangle can be in more
+    # than one subvoxel.
     n_intersections = 0
     triangle = cuda.local.array((3, 3), float64)
-    triangles = cuda.local.array(1000, int64)
-
-    # Loop over the subvoxels
     for x in range(lls[0], uls[0]):
         for y in range(lls[1], uls[1]):
             for z in range(lls[2], uls[2]):
                 sv = int(x * n_sv[1] * n_sv[2] + y * n_sv[2] + z)
-
-                # Loop over the triangles
                 for i in range(subvoxel_indices[sv, 0], subvoxel_indices[sv, 1]):
-                    if n_intersections >= 1000:
-                        return
-
+                    if triangle_indices[i] >= n_membrane:
+                        continue
                     _cuda_get_triangle(triangle_indices[i], vertices, faces, triangle)
                     d = _cuda_ray_triangle_intersection_check(triangle, point, ray)
-
                     if d > 0:
-                        already_intersected = False
-                        for j in triangles[0:n_intersections]:
-                            if j == triangle_indices[i]:
-                                already_intersected = True
-                                break
-                        if not already_intersected:
-                            triangles[n_intersections] = triangle_indices[i]
+                        x_i = point[0] + d
+                        if x_i >= xs[x] and (x_i < xs[x + 1] or x == len(xs) - 2):
                             n_intersections += 1
 
     if intra:
@@ -538,27 +527,10 @@ def _fill_mesh(n_points, substrate, intra, seed, cuda_bs=128):
     gs = int(math.ceil(float(n_points) / bs))
     stream = cuda.stream()
 
-    if substrate.periodic:
-        d_vertices = cuda.to_device(substrate.vertices, stream=stream)
-        d_faces = cuda.to_device(substrate.faces, stream=stream)
-        d_subvoxel_indices = cuda.to_device(substrate.subvoxel_indices, stream=stream)
-        d_triangle_indices = cuda.to_device(substrate.triangle_indices, stream=stream)
-    else:  # Don't include the voxel boundaries
-        vertices = np.copy(substrate.vertices[0:-8])
-        faces = np.copy(substrate.faces[0:-12])
-        triangle_indices = np.copy(substrate.triangle_indices)
-        subvoxel_indices = np.copy(substrate.subvoxel_indices)
-        to_delete = np.where(triangle_indices >= len(faces))[0]
-        for n_deleted, i in enumerate(to_delete):
-            for j in range(subvoxel_indices.shape[0]):
-                if subvoxel_indices[j, 1] > i - n_deleted:
-                    subvoxel_indices[j, :] -= 1
-            triangle_indices = np.delete(triangle_indices, i - n_deleted)
-        subvoxel_indices[subvoxel_indices < 0] = 0
-        d_vertices = cuda.to_device(vertices, stream=stream)
-        d_faces = cuda.to_device(faces, stream=stream)
-        d_subvoxel_indices = cuda.to_device(subvoxel_indices, stream=stream)
-        d_triangle_indices = cuda.to_device(triangle_indices, stream=stream)
+    d_vertices = cuda.to_device(substrate.vertices, stream=stream)
+    d_faces = cuda.to_device(substrate.faces, stream=stream)
+    d_subvoxel_indices = cuda.to_device(substrate.subvoxel_indices, stream=stream)
+    d_triangle_indices = cuda.to_device(substrate.triangle_indices, stream=stream)
     d_voxel_size = cuda.to_device(substrate.voxel_size, stream=stream)
     d_xs = cuda.to_device(substrate.xs, stream=stream)
     d_ys = cuda.to_device(substrate.ys, stream=stream)
@@ -584,6 +556,7 @@ def _fill_mesh(n_points, substrate, intra, seed, cuda_bs=128):
             d_ys,
             d_zs,
             d_n_sv,
+            len(substrate.faces) - (0 if substrate.periodic else 12),
         )
         stream.synchronize()
         new_points = d_points.copy_to_host(stream=stream)

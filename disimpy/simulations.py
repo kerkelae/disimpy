@@ -494,9 +494,21 @@ def _kernel(step_function):
 
     @cuda.jit()
     def kernel(
-        positions, gradient, active, phases, iter_exc, seed, t0, t1, step_l, dt, args
+        positions,
+        trajectories,
+        gradient,
+        active,
+        phases,
+        iter_exc,
+        seed,
+        t0,
+        t1,
+        step_l,
+        dt,
+        args,
     ):
-        """Move the walkers to time points `t0` to `t1 - 1`."""
+        """Move the walkers to time points `t0` to `t1 - 1`. Write the positions
+        to `trajectories` if it is not empty."""
         walker = cuda.grid(1)
         if walker >= positions.shape[0]:
             return
@@ -514,6 +526,8 @@ def _kernel(step_function):
                         iter_exc[walker] = True
                 for i in range(3):
                     buffer[t - c0, i] = r0[i]
+                    if trajectories.shape[0] > 0:
+                        trajectories[t - t0, walker, i] = r0[i]
             _cuda_update_phases(phases, gradient, active, buffer, walker, c0, c1, dt)
         for i in range(3):
             positions[walker, i] = r0[i]
@@ -759,13 +773,6 @@ def add_noise_to_data(data, sigma, seed=None):
     return noisy_data
 
 
-def _write_traj(traj, mode, positions):
-    """Append the positions of the walkers to a trajectory file."""
-    with open(traj, mode) as f:
-        [f.write(str(i) + " ") for i in positions.ravel()]
-        f.write("\n")
-
-
 def simulation(
     n_walkers,
     diffusivity,
@@ -804,9 +811,9 @@ def simulation(
         Seed of the random number generator, from 0 to 2**32 - 1. If None, the
         seed is random.
     traj : str or os.PathLike, optional
-        Path of a text file for the trajectories. Each line contains the
-        positions of all walkers at one time point in m, in the order x_1, y_1,
-        z_1, x_2, y_2, z_2, and so on. The file can be very large.
+        Path of a `.npy` file for the trajectories. The file contains an
+        array with shape (n_t, n_walkers, 3) of the positions in m. The file
+        can be very large.
     final_pos : bool, optional
         If True, also return the positions at the last time point.
     all_signals : bool, optional
@@ -880,8 +887,8 @@ def simulation(
         print("Starting simulation")
         if traj:
             print(
-                "The trajectories file will be up to %s GB"
-                % (gradient.shape[1] * n_walkers * 3 * 25 / 1e9)
+                "The trajectory file will be "
+                f"{gradient.shape[1] * n_walkers * 3 * 8 / 1e9} GB"
             )
 
     bs = cuda_bs
@@ -984,6 +991,16 @@ def simulation(
     d_phases = cuda.device_array((gradient.shape[0], n_walkers), stream=stream)
     # Skip the time points at which all gradients are zero
     d_active = cuda.to_device(np.any(gradient != 0, axis=(0, 2)), stream=stream)
+    if traj:
+        trajectories = np.lib.format.open_memmap(
+            traj, "w+", np.float64, (gradient.shape[1], n_walkers, 3)
+        )
+        # Keep the trajectories of at most 256 MiB on the GPU
+        n_traj = max(1, 2**28 // (n_walkers * 3 * 8))
+        d_trajectories = cuda.device_array((n_traj, n_walkers, 3), stream=stream)
+    else:
+        n_traj = gradient.shape[1]
+        d_trajectories = cuda.device_array((0, 0, 3), stream=stream)
 
     # Run each kernel for about 0.1 s to stay below the display watchdog limit
     t0 = 0
@@ -991,10 +1008,11 @@ def simulation(
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", "Grid size", module="numba_cuda_mlir")
         while t0 < gradient.shape[1]:
-            t1 = min(t0 + n_steps, gradient.shape[1])
+            t1 = min(t0 + n_steps, t0 + n_traj, gradient.shape[1])
             start = time.perf_counter()
             kernel[gs, bs, stream](
                 d_positions,
+                d_trajectories,
                 d_gradient,
                 d_active,
                 d_phases,
@@ -1007,12 +1025,12 @@ def simulation(
                 args,
             )
             stream.synchronize()
+            duration = time.perf_counter() - start
+            n_steps = max(1, min(2 * n_steps, int(n_steps * 0.1 / duration)))
             if traj:
-                positions = d_positions.copy_to_host(stream=stream)
-                _write_traj(traj, "w" if t0 == 0 else "a", positions)
-            else:
-                duration = time.perf_counter() - start
-                n_steps = max(1, min(2 * n_steps, int(n_steps * 0.1 / duration)))
+                trajectories[t0:t1] = d_trajectories[: t1 - t0].copy_to_host(
+                    stream=stream
+                )
             if not quiet:
                 sys.stdout.write(f"\r{np.round((t1 / gradient.shape[1]) * 100, 1)}%")
                 sys.stdout.flush()
@@ -1027,6 +1045,9 @@ def simulation(
             d_phases, d_iter_exc, d_partial_sums
         )
         stream.synchronize()
+
+    if traj:
+        trajectories.flush()
 
     # Check if the intersection algorithm iteration limit was exceeded
     iter_exc = d_iter_exc.copy_to_host(stream=stream)

@@ -1,5 +1,5 @@
 # Trajectory file that the tutorial writes
-*example_traj.txt
+*example_traj.npy
 
 # Visual studio
 .vscode/

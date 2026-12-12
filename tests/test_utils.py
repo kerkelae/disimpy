@@ -5,7 +5,6 @@ import numpy.testing as npt
 
 from disimpy import utils
 
-
 SEED = 123
 
 

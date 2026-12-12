@@ -92,7 +92,7 @@ def test_pgse():
     for i in range(3):
         npt.assert_almost_equal(
             np.sum(
-                (np.abs(gradient[i, 0 : int(n_t / 2), :]) > np.finfo(float).resolution)
+                np.abs(gradient[i, 0 : int(n_t / 2), :]) > np.finfo(float).resolution
             )
             * dt,
             delta,
@@ -100,7 +100,7 @@ def test_pgse():
         )
         npt.assert_almost_equal(
             np.sum(
-                (np.abs(gradient[i, int(n_t / 2) : :, :]) > np.finfo(float).resolution)
+                np.abs(gradient[i, int(n_t / 2) : :, :]) > np.finfo(float).resolution
             )
             * dt,
             delta,

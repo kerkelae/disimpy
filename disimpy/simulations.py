@@ -1,14 +1,14 @@
 """This module contains code for running diffusion-weighted MR simulations."""
 
+import contextlib
+import math
 import os
 import sys
 import time
-import math
 import warnings
-import contextlib
 
-import numpy as np
 import numba
+import numpy as np
 from numba import cuda
 from numba.cuda.random import (
     create_xoroshiro128p_states,
@@ -16,7 +16,7 @@ from numba.cuda.random import (
     xoroshiro128p_uniform_float64,
 )
 
-from . import utils, substrates
+from . import substrates, utils
 from .gradients import GAMMA
 
 
@@ -474,7 +474,6 @@ def _cuda_fill_mesh(
 
                 # Loop over the triangles
                 for i in range(subvoxel_indices[sv, 0], subvoxel_indices[sv, 1]):
-
                     if n_intersections >= 1000:
                         return
 
@@ -935,7 +934,6 @@ def _cuda_step_mesh(
 
         # Loop over subvoxels and fnd the closest triangle
         for x in range(lls[0], uls[0]):
-
             # Check if subvoxel is outside the simulated voxel
             if x < 0 or x > len(xs) - 2:
                 shift_n = math.floor(x / (len(xs) - 1))
@@ -945,7 +943,6 @@ def _cuda_step_mesh(
                 shifts[0] = 0
 
             for y in range(lls[1], uls[1]):
-
                 # Check if subvoxel is outside the simulated voxel
                 if y < 0 or y > len(ys) - 2:
                     shift_n = math.floor(y / (len(ys) - 1))
@@ -955,7 +952,6 @@ def _cuda_step_mesh(
                     shifts[1] = 0
 
                 for z in range(lls[2], uls[2]):
-
                     # Check if subvoxel is outside the simulated voxel
                     if z < 0 or z > len(zs) - 2:
                         shift_n = math.floor(z / (len(zs) - 1))
@@ -1116,7 +1112,7 @@ def simulation(
     with open(os.devnull, "w") as f, contextlib.redirect_stdout(f):
         try:
             cuda.detect()
-        except:
+        except Exception:
             raise Exception(
                 "Numba was unable to detect a CUDA GPU. To run the simulation,"
                 + " check that the requirements are met and CUDA installation"
@@ -1126,31 +1122,31 @@ def simulation(
 
     # Validate input
     if not isinstance(n_walkers, int) or n_walkers <= 0:
-        raise ValueError("Incorrect value (%s) for n_walkers" % n_walkers)
+        raise ValueError(f"Incorrect value ({n_walkers}) for n_walkers")
     if not isinstance(diffusivity, float) or diffusivity <= 0:
-        raise ValueError("Incorrect value (%s) for diffusivity" % diffusivity)
+        raise ValueError(f"Incorrect value ({diffusivity}) for diffusivity")
     if (
         not isinstance(gradient, np.ndarray)
         or gradient.ndim != 3
         or gradient.shape[2] != 3
         or not np.issubdtype(gradient.dtype, np.floating)
     ):
-        raise ValueError("Incorrect value (%s) for gradient" % gradient)
+        raise ValueError(f"Incorrect value ({gradient}) for gradient")
     if not isinstance(dt, float) or dt <= 0:
-        raise ValueError("Incorrect value (%s) for dt" % dt)
+        raise ValueError(f"Incorrect value ({dt}) for dt")
     if not isinstance(substrate, substrates._Substrate):
-        raise ValueError("Incorrect value (%s) for substrate" % substrate)
+        raise ValueError(f"Incorrect value ({substrate}) for substrate")
     if not isinstance(seed, int) or seed < 0:
-        raise ValueError("Incorrect value (%s) for seed" % seed)
+        raise ValueError(f"Incorrect value ({seed}) for seed")
     if traj:
         if not isinstance(traj, str):
-            raise ValueError("Incorrect value (%s) for traj" % traj)
+            raise ValueError(f"Incorrect value ({traj}) for traj")
     if not isinstance(quiet, bool):
-        raise ValueError("Incorrect value (%s) for quiet" % quiet)
+        raise ValueError(f"Incorrect value ({quiet}) for quiet")
     if not isinstance(cuda_bs, int) or cuda_bs <= 0:
-        raise ValueError("Incorrect value (%s) for cuda_bs" % cuda_bs)
+        raise ValueError(f"Incorrect value ({cuda_bs}) for cuda_bs")
     if not isinstance(max_iter, int) or max_iter < 1:
-        raise ValueError("Incorrect value (%s) for max_iter" % max_iter)
+        raise ValueError(f"Incorrect value ({max_iter}) for max_iter")
 
     if not quiet:
         print("Starting simulation")
@@ -1181,13 +1177,12 @@ def simulation(
     step_l = np.sqrt(6 * diffusivity * dt)
 
     if not quiet:
-        print("Number of random walkers = %s" % n_walkers)
-        print("Number of steps = %s" % gradient.shape[1])
-        print("Step length = %s m" % step_l)
-        print("Step duration = %s s" % dt)
+        print(f"Number of random walkers = {n_walkers}")
+        print(f"Number of steps = {gradient.shape[1]}")
+        print(f"Step length = {step_l} m")
+        print(f"Step duration = {dt} s")
 
     if substrate.type == "free":
-
         # Define initial positions
         positions = np.zeros((n_walkers, 3))
         if traj:
@@ -1216,7 +1211,6 @@ def simulation(
                 sys.stdout.flush()
 
     elif substrate.type == "cylinder":
-
         # Calculate rotation from lab frame to cylinder frame and back
         R = utils.vec2vec_rotmat(substrate.orientation, np.array([1.0, 0, 0]))
         R_inv = np.linalg.inv(R)
@@ -1257,7 +1251,6 @@ def simulation(
                 sys.stdout.flush()
 
     elif substrate.type == "sphere":
-
         # Calculate initial positions
         positions = _fill_sphere(n_walkers, substrate.radius)
         if traj:
@@ -1290,7 +1283,6 @@ def simulation(
                 sys.stdout.flush()
 
     elif substrate.type == "ellipsoid":
-
         d_semiaxes = cuda.to_device(substrate.semiaxes)
 
         # Calculate rotation from ellipsoid frame to lab frame and back
@@ -1332,7 +1324,6 @@ def simulation(
                 sys.stdout.flush()
 
     elif substrate.type == "mesh":
-
         # Calculate initial positions
         if isinstance(substrate.init_pos, np.ndarray):
             if n_walkers != substrate.init_pos.shape[0]:
@@ -1400,14 +1391,14 @@ def simulation(
                 sys.stdout.flush()
 
     else:
-        raise ValueError("Incorrect value (%s) for substrate" % substrate)
+        raise ValueError(f"Incorrect value ({substrate}) for substrate")
 
     # Check if the intersection algorithm iteration limit was exceeded
     iter_exc = d_iter_exc.copy_to_host(stream=stream)
     if np.any(iter_exc):
         warnings.warn(
             "Maximum number of iterations was exceeded in the intersection "
-            + "check algorithm for walkers %s" % np.where(iter_exc)[0]
+            + f"check algorithm for walkers {np.where(iter_exc)[0]}"
         )
 
     # Calculate signal

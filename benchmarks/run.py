@@ -20,6 +20,7 @@ import subprocess
 import sys
 import threading
 import time
+from functools import partial
 
 import numpy as np
 
@@ -88,7 +89,8 @@ def sphere_lattice(n_per_axis, n_subdivisions=3, spacing=10e-6, radius=4e-6):
     centres = (np.indices((n_per_axis,) * 3).reshape(3, -1).T + 0.5) * spacing
     vertices = (radius * sphere_vertices[None] + centres[:, None]).reshape(-1, 3)
     faces = (
-        sphere_faces[None] + len(sphere_vertices) * np.arange(len(centres))[:, None, None]
+        sphere_faces[None]
+        + len(sphere_vertices) * np.arange(len(centres))[:, None, None]
     ).reshape(-1, 3)
     padding = spacing / 2 - radius * sphere_vertices.max(axis=0)
     return substrates.mesh(vertices, faces, True, padding=padding, quiet=True)
@@ -100,10 +102,15 @@ def misst(name):
 
 def scenarios():
     """Return the scenarios as a dictionary of argument dictionaries."""
-    long_pulse = lambda: pgse(70e-3, 300, 300)  # delta = 30 ms, DELTA = 40 ms
-    short_pulse = lambda: pgse(41e-3, 10, 10)  # delta = 1 ms, DELTA = 40 ms
-    free_ref = lambda bvals: np.exp(-bvals * DIFFUSIVITY)
-    cylinder_mesh = lambda: load_mesh(os.path.join(TEST_DATA, "cylinder_mesh_closed.npz"))
+    long_pulse = partial(pgse, 70e-3, 300, 300)  # delta = 30 ms, DELTA = 40 ms
+    short_pulse = partial(pgse, 41e-3, 10, 10)  # delta = 1 ms, DELTA = 40 ms
+    cylinder_mesh = partial(
+        load_mesh, os.path.join(TEST_DATA, "cylinder_mesh_closed.npz")
+    )
+
+    def free_ref(bvals):
+        return np.exp(-bvals * DIFFUSIVITY)
+
     return {
         "free": dict(
             gradient=long_pulse,
@@ -113,27 +120,37 @@ def scenarios():
         "sphere_long_pulse": dict(
             gradient=long_pulse,
             substrate=lambda: substrates.sphere(5e-6),
-            reference=lambda _: misst("sphere_signal_smalldelta_30ms_bigdelta_40ms_radius_5um"),
+            reference=lambda _: misst(
+                "sphere_signal_smalldelta_30ms_bigdelta_40ms_radius_5um"
+            ),
         ),
         "sphere_short_pulse": dict(
             gradient=short_pulse,
             substrate=lambda: substrates.sphere(5e-6),
-            reference=lambda _: misst("sphere_signal_smalldelta_1ms_bigdelta_40ms_radius_5um"),
+            reference=lambda _: misst(
+                "sphere_signal_smalldelta_1ms_bigdelta_40ms_radius_5um"
+            ),
         ),
         "cylinder_long_pulse": dict(
             gradient=long_pulse,
             substrate=lambda: substrates.cylinder(5e-6, np.array([0, 0, 1.0])),
-            reference=lambda _: misst("cylinder_signal_smalldelta_30ms_bigdelta_40ms_radius_5um"),
+            reference=lambda _: misst(
+                "cylinder_signal_smalldelta_30ms_bigdelta_40ms_radius_5um"
+            ),
         ),
         "cylinder_short_pulse": dict(
             gradient=short_pulse,
             substrate=lambda: substrates.cylinder(5e-6, np.array([0, 0, 1.0])),
-            reference=lambda _: misst("cylinder_signal_smalldelta_1ms_bigdelta_40ms_radius_5um"),
+            reference=lambda _: misst(
+                "cylinder_signal_smalldelta_1ms_bigdelta_40ms_radius_5um"
+            ),
         ),
         "ellipsoid_isotropic": dict(
             gradient=long_pulse,
             substrate=lambda: substrates.ellipsoid(np.full(3, 5e-6)),
-            reference=lambda _: misst("sphere_signal_smalldelta_30ms_bigdelta_40ms_radius_5um"),
+            reference=lambda _: misst(
+                "sphere_signal_smalldelta_30ms_bigdelta_40ms_radius_5um"
+            ),
         ),
         "ellipsoid_anisotropic": dict(
             gradient=long_pulse,
@@ -148,7 +165,9 @@ def scenarios():
             substrate=lambda: substrates.mesh(
                 *cylinder_mesh(), True, init_pos="intra", quiet=True
             ),
-            reference=lambda _: misst("cylinder_signal_smalldelta_30ms_bigdelta_40ms_radius_5um"),
+            reference=lambda _: misst(
+                "cylinder_signal_smalldelta_30ms_bigdelta_40ms_radius_5um"
+            ),
         ),
         "mesh_non_periodic": dict(
             gradient=long_pulse,
@@ -159,7 +178,9 @@ def scenarios():
                 n_sv=np.array([10, 10, 25]),
                 quiet=True,
             ),
-            reference=lambda _: misst("cylinder_signal_smalldelta_30ms_bigdelta_40ms_radius_5um"),
+            reference=lambda _: misst(
+                "cylinder_signal_smalldelta_30ms_bigdelta_40ms_radius_5um"
+            ),
         ),
         "mesh_fully_permeable": dict(
             gradient=long_pulse,
@@ -178,7 +199,10 @@ def scenarios():
         "mesh_neuron": dict(
             gradient=long_pulse,
             substrate=lambda: substrates.mesh(
-                *load_mesh(os.path.join(TEST_DATA, "neuron_mesh.npz")), True, init_pos="intra", quiet=True
+                *load_mesh(os.path.join(TEST_DATA, "neuron_mesh.npz")),
+                True,
+                init_pos="intra",
+                quiet=True,
             ),
             reference=None,
         ),
@@ -209,7 +233,9 @@ class PeakMemory:
             "--format=csv,noheader,nounits",
         ]
         while self.running:
-            for line in subprocess.run(command, capture_output=True, text=True).stdout.splitlines():
+            for line in subprocess.run(
+                command, capture_output=True, text=True
+            ).stdout.splitlines():
                 pid, memory = line.split(",")
                 if int(pid) == os.getpid():
                     self.peak = max(self.peak, int(memory))

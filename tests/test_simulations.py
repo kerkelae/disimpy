@@ -5,13 +5,12 @@ from pathlib import Path
 
 import numba
 import numpy as np
-from numba import cuda
 import numpy.testing as npt
-from scipy.stats import normaltest, kstest
+from numba import cuda
 from numba.cuda.random import (
     create_xoroshiro128p_states,
-    xoroshiro128p_normal_float64,
 )
+from scipy.stats import kstest, normaltest
 
 from disimpy import gradients, simulations, substrates, utils
 
@@ -439,7 +438,6 @@ def test__fill_mesh():
     ]:
         for periodic in [True, False]:
             for padding in [np.zeros(3), np.zeros(3) + 1e-6]:
-
                 substrate = substrates.mesh(
                     vertices, faces, periodic, padding=padding, n_sv=n_sv
                 )
@@ -534,7 +532,9 @@ def test_cylinder_diffusion(tmp_path):
         orientation=np.array([0, 0, 1.0]), radius=5e-6
     )
     signals = simulations.simulation(n_s, diffusivity, gradient, dt, cylinder_substrate)
-    misst_signals_path = DATA / "misst_cylinder_signal_smalldelta_30ms_bigdelta_40ms_radius_5um.txt"
+    misst_signals_path = (
+        DATA / "misst_cylinder_signal_smalldelta_30ms_bigdelta_40ms_radius_5um.txt"
+    )
     misst_signals = np.loadtxt(misst_signals_path)
     npt.assert_almost_equal(signals / n_s, misst_signals, 2)
 
@@ -551,7 +551,9 @@ def test_cylinder_diffusion(tmp_path):
         orientation=np.array([0, 0, 1.0]), radius=5e-6
     )
     signals = simulations.simulation(n_s, diffusivity, gradient, dt, cylinder_substrate)
-    misst_signals_path = DATA / "misst_cylinder_signal_smalldelta_1ms_bigdelta_40ms_radius_5um.txt"
+    misst_signals_path = (
+        DATA / "misst_cylinder_signal_smalldelta_1ms_bigdelta_40ms_radius_5um.txt"
+    )
     misst_signals = np.loadtxt(misst_signals_path)
     npt.assert_almost_equal(signals / n_s, misst_signals, 2)
 
@@ -609,7 +611,9 @@ def test_sphere_diffusion(tmp_path):
     gradient = gradients.set_b(gradient, dt, bs)
     cylinder_substrate = substrates.sphere(radius=5e-6)
     signals = simulations.simulation(n_s, diffusivity, gradient, dt, cylinder_substrate)
-    misst_signals_path = DATA / "misst_sphere_signal_smalldelta_30ms_bigdelta_40ms_radius_5um.txt"
+    misst_signals_path = (
+        DATA / "misst_sphere_signal_smalldelta_30ms_bigdelta_40ms_radius_5um.txt"
+    )
     misst_signals = np.loadtxt(misst_signals_path)
     npt.assert_almost_equal(signals / n_s, misst_signals, 2)
 
@@ -624,7 +628,9 @@ def test_sphere_diffusion(tmp_path):
     gradient = gradients.set_b(gradient, dt, bs)
     cylinder_substrate = substrates.sphere(radius=5e-6)
     signals = simulations.simulation(n_s, diffusivity, gradient, dt, cylinder_substrate)
-    misst_signals_path = DATA / "misst_sphere_signal_smalldelta_1ms_bigdelta_40ms_radius_5um.txt"
+    misst_signals_path = (
+        DATA / "misst_sphere_signal_smalldelta_1ms_bigdelta_40ms_radius_5um.txt"
+    )
     misst_signals = np.loadtxt(misst_signals_path)
     npt.assert_almost_equal(signals / n_s, misst_signals, 2)
     return
@@ -685,7 +691,6 @@ def test_mesh_diffusion():
                 np.array([1, 5, 20]),
                 np.array([10, 10, 10]),
             ]:
-
                 substrate = substrates.mesh(
                     vertices,
                     faces,
@@ -700,7 +705,10 @@ def test_mesh_diffusion():
                 )
 
                 # Compare to misst signal
-                misst_signals_path = DATA / "misst_cylinder_signal_smalldelta_30ms_bigdelta_40ms_radius_5um.txt"
+                misst_signals_path = (
+                    DATA
+                    / "misst_cylinder_signal_smalldelta_30ms_bigdelta_40ms_radius_5um.txt"
+                )
                 misst_signals = np.loadtxt(misst_signals_path)
                 npt.assert_almost_equal(signals / n_s, misst_signals, 2)
 
@@ -712,9 +720,9 @@ def test_mesh_diffusion():
                         axis=1,
                     )
                 )
-                l = substrate.voxel_size[2]
+                z_max = substrate.voxel_size[2]
                 npt.assert_equal(np.min(pos[:, 2]) > 0, True)
-                npt.assert_equal(np.max(pos[:, 2]) < l, True)
+                npt.assert_equal(np.max(pos[:, 2]) < z_max, True)
                 npt.assert_equal(
                     np.max(
                         np.linalg.norm(
@@ -757,9 +765,9 @@ def test_mesh_diffusion():
                     axis=1,
                 )
             )
-            l = substrate.voxel_size[2]
+            z_max = substrate.voxel_size[2]
             npt.assert_equal(np.min(pos[:, 2]) < 0, True)
-            npt.assert_equal(np.max(pos[:, 2]) > l, True)
+            npt.assert_equal(np.max(pos[:, 2]) > z_max, True)
             npt.assert_equal(
                 np.max(
                     np.linalg.norm(

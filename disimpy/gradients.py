@@ -9,7 +9,6 @@ import numpy as np
 
 from . import utils
 
-
 GAMMA = 267.513e6  # Gyromagnetic ratio of the simulated spins
 
 
@@ -197,7 +196,7 @@ def load_camino_scheme_file(path):
     dt : float
         Duration of a time step in the gradient array.
     """
-    with open(path, "r") as file:
+    with open(path) as file:
         if file.readline().strip() != "VERSION: GRADIENT_WAVEFORM":
             raise Exception(
                 "The scheme file does not start with 'VERSION: GRADIENT_WAVEFORM'"

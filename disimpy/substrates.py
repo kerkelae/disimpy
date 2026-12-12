@@ -4,8 +4,8 @@ Substrate objects are used for storing information about the simulated
 microstructure.
 """
 
-import numpy as np
 import numba
+import numpy as np
 
 
 class _Substrate:
@@ -526,11 +526,11 @@ def _mesh_space_subdivision(vertices, faces, voxel_size, n_sv):
     triangle_indices = []
     subvoxel_indices = np.zeros((len(relevant_triangles), 2))
     counter = 0
-    for i, l in enumerate(relevant_triangles):
-        triangle_indices += l
+    for i, triangles in enumerate(relevant_triangles):
+        triangle_indices += triangles
         subvoxel_indices[i, 0] = counter
-        subvoxel_indices[i, 1] = counter + len(l)
-        counter += len(l)
+        subvoxel_indices[i, 1] = counter + len(triangles)
+        counter += len(triangles)
     triangle_indices = np.array(triangle_indices).astype(int)
     subvoxel_indices = subvoxel_indices.astype(int)
     return xs, ys, zs, triangle_indices, subvoxel_indices

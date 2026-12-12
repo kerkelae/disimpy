@@ -1,6 +1,6 @@
 # Plan for v0.4.0
 
-Status: Phase 3. Phase 1 waits for the owner steps. Base branch:
+Status: Phase 4. Phase 1 waits for the owner steps. Base branch:
 `release/v0.4.0`. Updated: 12 December 2026.
 
 ## Goals
@@ -294,9 +294,19 @@ Gate: all tests pass on the GPU, and CI passes.
 Each change has measurements before and after, and a numerical regression
 check.
 
-- [ ] Do many time steps in each kernel launch. Keep the launches below the
+- [x] Do many time steps in each kernel launch. Keep the launches below the
   display watchdog limit. Keep the positions and the random states in
   registers.
+  - Evidence: one kernel factory runs the step function of each substrate
+    for many time points. The positions stay in registers, and the Philox
+    generator has no state. The kernel keeps the positions of 16 time points
+    and then adds their phases, so it reads and writes each phase once for
+    16 time points. It skips the time points at which all gradients are
+    zero. The host sizes each launch to about 0.1 s. The benchmark signals
+    are bit-identical. On the RTX 5070 Laptop GPU with 1000 time points and
+    100 measurements, the simulation time per walker step goes from 7.05 ns
+    to 3.80 ns (free, 10^6 walkers), from 8.00 ns to 4.94 ns (cylinder,
+    10^6 walkers), and from 15.9 ns to 11.8 ns (neuron mesh, 10^5 walkers).
 - [ ] Examine the memory layout of the gradients and the phases.
 - [ ] Mesh subdivision: replace the Python loops (#35). If possible, remove
   the Numba dependency.

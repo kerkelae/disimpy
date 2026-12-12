@@ -3,6 +3,7 @@
 import math
 import os
 import sys
+import time
 import warnings
 
 import numba
@@ -463,57 +464,74 @@ def _ul_subvoxel_overlap_periodic(xs, x1, x2):
     return ul
 
 
+# Number of time points whose positions a kernel keeps for one phase update
+_N_BUFFER = 16
+
+
 @cuda.jit(device=True)
-def _cuda_update_phases(phases, gradient, positions, walker, t, dt):
-    """Add the phase of walker `walker` at time point `t` (trapezoidal rule)."""
-    w = 0.5 if t == gradient.shape[1] - 1 else 1.0
+def _cuda_update_phases(phases, gradient, active, buffer, walker, t0, t1, dt):
+    """Add the phases at time points `t0` to `t1 - 1` (trapezoidal rule)."""
     for m in range(gradient.shape[0]):
-        phases[m, walker] += (
-            w
-            * GAMMA
-            * dt
-            * (
-                (gradient[m, t, 0] * positions[walker, 0])
-                + (gradient[m, t, 1] * positions[walker, 1])
-                + (gradient[m, t, 2] * positions[walker, 2])
-            )
-        )
+        phase = phases[m, walker]
+        for t in range(t0, t1):
+            if active[t]:
+                w = 0.5 if t == gradient.shape[1] - 1 else 1.0
+                phase += (
+                    w
+                    * GAMMA
+                    * dt
+                    * (
+                        (gradient[m, t, 0] * buffer[t - t0, 0])
+                        + (gradient[m, t, 1] * buffer[t - t0, 1])
+                        + (gradient[m, t, 2] * buffer[t - t0, 2])
+                    )
+                )
+        phases[m, walker] = phase
 
 
-@cuda.jit()
-def _cuda_step_free(positions, gradient, phases, seed, t, step_l, dt):
-    """Kernel function for free diffusion."""
-    thread_id = cuda.grid(1)
-    if thread_id >= positions.shape[0]:
-        return
-    step = cuda.local.array(3, float64)
-    _cuda_random_step(step, seed, thread_id, t)
+def _kernel(step_function):
+    """Return a kernel that moves the walkers with `step_function`."""
+
+    @cuda.jit()
+    def kernel(
+        positions, gradient, active, phases, iter_exc, seed, t0, t1, step_l, dt, args
+    ):
+        """Move the walkers from time point `t0 - 1` to `t1 - 1`."""
+        walker = cuda.grid(1)
+        if walker >= positions.shape[0]:
+            return
+        r0 = cuda.local.array(3, float64)
+        step = cuda.local.array(3, float64)
+        buffer = cuda.local.array((_N_BUFFER, 3), float64)
+        for i in range(3):
+            r0[i] = positions[walker, i]
+        for c0 in range(t0, t1, _N_BUFFER):
+            c1 = min(c0 + _N_BUFFER, t1)
+            for t in range(c0, c1):
+                _cuda_random_step(step, seed, walker, t)
+                if step_function(r0, step, step_l, seed, walker, t, args):
+                    iter_exc[walker] = True
+                for i in range(3):
+                    buffer[t - c0, i] = r0[i]
+            _cuda_update_phases(phases, gradient, active, buffer, walker, c0, c1, dt)
+        for i in range(3):
+            positions[walker, i] = r0[i]
+
+    return kernel
+
+
+@cuda.jit(device=True)
+def _cuda_step_free(r0, step, step_l, seed, walker, t, args):
+    """Take one step in free space. Return False."""
     for i in range(3):
-        positions[thread_id, i] = positions[thread_id, i] + step[i] * step_l
-    _cuda_update_phases(phases, gradient, positions, thread_id, t, dt)
+        r0[i] = r0[i] + step[i] * step_l
+    return False
 
 
-@cuda.jit()
-def _cuda_step_sphere(
-    positions,
-    gradient,
-    phases,
-    seed,
-    t,
-    step_l,
-    dt,
-    radius,
-    iter_exc,
-    max_iter,
-    epsilon,
-):
-    """Kernel function for diffusion inside a sphere."""
-    thread_id = cuda.grid(1)
-    if thread_id >= positions.shape[0]:
-        return
-    step = cuda.local.array(3, float64)
-    _cuda_random_step(step, seed, thread_id, t)
-    r0 = positions[thread_id, :]
+@cuda.jit(device=True)
+def _cuda_step_sphere(r0, step, step_l, seed, walker, t, args):
+    """Take one step in a sphere. Return True after `max_iter` collisions."""
+    radius, max_iter, epsilon = args
     iter_idx = 0
     check_intersection = True
     while check_intersection and step_l > 0 and iter_idx < max_iter:
@@ -528,36 +546,15 @@ def _cuda_step_sphere(
             step_l -= d + epsilon
         else:
             check_intersection = False
-    if iter_idx >= max_iter:
-        iter_exc[thread_id] = True
     for i in range(3):
-        positions[thread_id, i] = r0[i] + step[i] * step_l
-    _cuda_update_phases(phases, gradient, positions, thread_id, t, dt)
+        r0[i] = r0[i] + step[i] * step_l
+    return iter_idx >= max_iter
 
 
-@cuda.jit()
-def _cuda_step_cylinder(
-    positions,
-    gradient,
-    phases,
-    seed,
-    t,
-    step_l,
-    dt,
-    radius,
-    R,
-    R_inv,
-    iter_exc,
-    max_iter,
-    epsilon,
-):
-    """Kernel function for diffusion inside an infinite cylinder."""
-    thread_id = cuda.grid(1)
-    if thread_id >= positions.shape[0]:
-        return
-    step = cuda.local.array(3, float64)
-    _cuda_random_step(step, seed, thread_id, t)
-    r0 = positions[thread_id, :]
+@cuda.jit(device=True)
+def _cuda_step_cylinder(r0, step, step_l, seed, walker, t, args):
+    """Take one step in a cylinder. Return True after `max_iter` collisions."""
+    radius, R, R_inv, max_iter, epsilon = args
     _cuda_mat_mul(R_inv, r0)  # Move to cylinder frame
     iter_idx = 0
     check_intersection = True
@@ -574,38 +571,17 @@ def _cuda_step_cylinder(
             step_l -= d + epsilon
         else:
             check_intersection = False
-    if iter_idx >= max_iter:
-        iter_exc[thread_id] = True
     _cuda_mat_mul(R, step)  # Move back to lab frame
     _cuda_mat_mul(R, r0)  # Move back to lab frame
     for i in range(3):
-        positions[thread_id, i] = r0[i] + step[i] * step_l
-    _cuda_update_phases(phases, gradient, positions, thread_id, t, dt)
+        r0[i] = r0[i] + step[i] * step_l
+    return iter_idx >= max_iter
 
 
-@cuda.jit()
-def _cuda_step_ellipsoid(
-    positions,
-    gradient,
-    phases,
-    seed,
-    t,
-    step_l,
-    dt,
-    semiaxes,
-    R,
-    R_inv,
-    iter_exc,
-    max_iter,
-    epsilon,
-):
-    """Kernel function for diffusion inside an ellipsoid."""
-    thread_id = cuda.grid(1)
-    if thread_id >= positions.shape[0]:
-        return
-    step = cuda.local.array(3, float64)
-    _cuda_random_step(step, seed, thread_id, t)
-    r0 = positions[thread_id, :]
+@cuda.jit(device=True)
+def _cuda_step_ellipsoid(r0, step, step_l, seed, walker, t, args):
+    """Take one step in an ellipsoid. Return True after `max_iter` collisions."""
+    semiaxes, R, R_inv, max_iter, epsilon = args
     _cuda_mat_mul(R_inv, r0)  # Move to ellipsoid frame
     iter_idx = 0
     check_intersection = True
@@ -621,56 +597,38 @@ def _cuda_step_ellipsoid(
             step_l -= d + epsilon
         else:
             check_intersection = False
-    if iter_idx >= max_iter:
-        iter_exc[thread_id] = True
     _cuda_mat_mul(R, step)  # Move back to lab frame
     _cuda_mat_mul(R, r0)  # Move back to lab frame
     for i in range(3):
-        positions[thread_id, i] = r0[i] + step[i] * step_l
-    _cuda_update_phases(phases, gradient, positions, thread_id, t, dt)
+        r0[i] = r0[i] + step[i] * step_l
+    return iter_idx >= max_iter
 
 
-@cuda.jit()
-def _cuda_step_mesh(
-    positions,
-    gradient,
-    phases,
-    seed,
-    t,
-    step_l,
-    dt,
-    vertices,
-    faces,
-    xs,
-    ys,
-    zs,
-    subvoxel_indices,
-    triangle_indices,
-    iter_exc,
-    max_iter,
-    n_sv,
-    epsilon,
-    perm_prob,
-    n_membrane,
-):
-    """Kernel function for a mesh. Triangles from `n_membrane` are boundaries."""
+@cuda.jit(device=True)
+def _cuda_step_mesh(r0, step, step_l, seed, walker, t, args):
+    """Take one step in a mesh. Return True after `max_iter` collisions."""
+    # Triangles from `n_membrane` are the boundaries of the voxel
+    (
+        vertices,
+        faces,
+        xs,
+        ys,
+        zs,
+        subvoxel_indices,
+        triangle_indices,
+        max_iter,
+        n_sv,
+        epsilon,
+        perm_prob,
+        n_membrane,
+    ) = args
 
-    thread_id = cuda.grid(1)
-    if thread_id >= positions.shape[0]:
-        return
-
-    # Allocate memory
-    step = cuda.local.array(3, float64)
     lls = cuda.local.array(3, int64)
     uls = cuda.local.array(3, int64)
     triangle = cuda.local.array((3, 3), float64)
     normal = cuda.local.array(3, float64)
     shifts = cuda.local.array(3, float64)
     temp_r0 = cuda.local.array(3, float64)
-
-    # Get position and generate step
-    r0 = positions[thread_id, :]
-    _cuda_random_step(step, seed, thread_id, t)
 
     # Check for intersection, reflect step, and repeat until no intersection
     check_intersection = True
@@ -739,18 +697,23 @@ def _cuda_step_mesh(
         else:
             _cuda_get_triangle(closest_triangle_index, vertices, faces, triangle)
             _cuda_triangle_normal(triangle, normal)
-            a, b, _, _ = _philox(thread_id, t, iter_idx, 0, seed)
+            a, b, _, _ = _philox(walker, t, iter_idx, 0, seed)
             if closest_triangle_index >= n_membrane or perm_prob < _uniform(a, b):
                 _cuda_reflection(r0, step, min_d, normal, epsilon)
             else:
                 _cuda_crossing(r0, step, min_d, normal, epsilon)
             step_l -= min_d
 
-    if iter_idx >= max_iter:
-        iter_exc[thread_id] = True
     for i in range(3):
-        positions[thread_id, i] = r0[i] + step[i] * step_l
-    _cuda_update_phases(phases, gradient, positions, thread_id, t, dt)
+        r0[i] = r0[i] + step[i] * step_l
+    return iter_idx >= max_iter
+
+
+_cuda_kernel_free = _kernel(_cuda_step_free)
+_cuda_kernel_sphere = _kernel(_cuda_step_sphere)
+_cuda_kernel_cylinder = _kernel(_cuda_step_cylinder)
+_cuda_kernel_ellipsoid = _kernel(_cuda_step_ellipsoid)
+_cuda_kernel_mesh = _kernel(_cuda_step_mesh)
 
 
 def add_noise_to_data(data, sigma, seed=None):
@@ -919,38 +882,36 @@ def simulation(
     d_iter_exc = cuda.to_device(np.zeros(n_walkers, dtype=bool), stream=stream)
     if substrate.type == "free":
         positions = np.zeros((n_walkers, 3))
-        kernel = _cuda_step_free
+        kernel = _cuda_kernel_free
         args = ()
 
     elif substrate.type == "cylinder":
         positions = _initial_positions_cylinder(
             n_walkers, substrate.radius, substrate.R
         )
-        kernel = _cuda_step_cylinder
+        kernel = _cuda_kernel_cylinder
         args = (
             substrate.radius,
             cuda.to_device(substrate.R, stream=stream),
             cuda.to_device(substrate.R.T, stream=stream),
-            d_iter_exc,
             max_iter,
             epsilon,
         )
 
     elif substrate.type == "sphere":
         positions = _fill_sphere(n_walkers, substrate.radius)
-        kernel = _cuda_step_sphere
-        args = (substrate.radius, d_iter_exc, max_iter, epsilon)
+        kernel = _cuda_kernel_sphere
+        args = (substrate.radius, max_iter, epsilon)
 
     elif substrate.type == "ellipsoid":
         positions = _initial_positions_ellipsoid(
             n_walkers, substrate.semiaxes, substrate.R
         )
-        kernel = _cuda_step_ellipsoid
+        kernel = _cuda_kernel_ellipsoid
         args = (
             cuda.to_device(substrate.semiaxes, stream=stream),
             cuda.to_device(substrate.R, stream=stream),
             cuda.to_device(substrate.R.T, stream=stream),
-            d_iter_exc,
             max_iter,
             epsilon,
         )
@@ -978,7 +939,7 @@ def simulation(
                 raise ValueError("The initial positions must be in the voxel.")
             # The collision check does not detect a boundary at distance 0
             positions = np.clip(positions, epsilon, substrate.voxel_size - epsilon)
-        kernel = _cuda_step_mesh
+        kernel = _cuda_kernel_mesh
         args = (
             cuda.to_device(substrate.vertices, stream=stream),
             cuda.to_device(substrate.faces, stream=stream),
@@ -987,7 +948,6 @@ def simulation(
             cuda.to_device(substrate.zs, stream=stream),
             cuda.to_device(substrate.subvoxel_indices, stream=stream),
             cuda.to_device(substrate.triangle_indices, stream=stream),
-            d_iter_exc,
             max_iter,
             cuda.to_device(substrate.n_sv, stream=stream),
             epsilon,
@@ -1006,21 +966,41 @@ def simulation(
     d_gradient = cuda.to_device(gradient, stream=stream)
     phases = 0.5 * GAMMA * dt * gradient[:, 0, :] @ positions.T
     d_phases = cuda.to_device(phases, stream=stream)
+    # Skip the time points at which all gradients are zero
+    d_active = cuda.to_device(np.any(gradient != 0, axis=(0, 2)), stream=stream)
+
+    # Run each kernel for about 0.1 s to stay below the display watchdog limit
+    t0 = 1
+    n_steps = 1
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", "Grid size", module="numba_cuda_mlir")
-        for t in range(1, gradient.shape[1]):
+        while t0 < gradient.shape[1]:
+            t1 = min(t0 + n_steps, gradient.shape[1])
+            start = time.perf_counter()
             kernel[gs, bs, stream](
-                d_positions, d_gradient, d_phases, seed, t, step_l, dt, *args
+                d_positions,
+                d_gradient,
+                d_active,
+                d_phases,
+                d_iter_exc,
+                seed,
+                t0,
+                t1,
+                step_l,
+                dt,
+                args,
             )
-            if traj or not quiet:
-                stream.synchronize()
+            stream.synchronize()
             if traj:
                 positions = d_positions.copy_to_host(stream=stream)
                 _write_traj(traj, "a", positions)
+            else:
+                duration = time.perf_counter() - start
+                n_steps = max(1, min(2 * n_steps, int(n_steps * 0.1 / duration)))
             if not quiet:
-                sys.stdout.write(f"\r{np.round((t / gradient.shape[1]) * 100, 1)}%")
+                sys.stdout.write(f"\r{np.round((t1 / gradient.shape[1]) * 100, 1)}%")
                 sys.stdout.flush()
-    stream.synchronize()
+            t0 = t1
 
     # Check if the intersection algorithm iteration limit was exceeded
     iter_exc = d_iter_exc.copy_to_host(stream=stream)

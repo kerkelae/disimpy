@@ -120,8 +120,9 @@ Gate: the references and the benchmark results are recorded.
 - [x] Move the tests to `tests/`. Remove `disimpy.tests` from the wheel.
   Convert the test meshes from `.pkl` to `.npz`. Put the tutorial meshes in
   package data.
-  - Evidence: the wheel is 0.4 MB and contains only the package and
-    `disimpy/data/` (the example and neuron meshes). The full suite gives the
+  - Evidence: the wheel is 0.9 MB and contains only the package and
+    `disimpy/data/` (the example mesh and the neuron STL for the meshio
+    example). The full suite gives the
     same result as `main` (32 passed, 12 failed). `mesh_neuron` and
     `mesh_periodic` give the same signals as `main.json` (max |z| = 0).
 - [ ] Use Ruff to lint and format.

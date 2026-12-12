@@ -20,7 +20,6 @@ import subprocess
 import sys
 import threading
 import time
-from importlib.resources import files
 
 import numpy as np
 
@@ -179,7 +178,7 @@ def scenarios():
         "mesh_neuron": dict(
             gradient=long_pulse,
             substrate=lambda: substrates.mesh(
-                *load_mesh(files("disimpy") / "data" / "neuron_mesh.npz"), True, init_pos="intra", quiet=True
+                *load_mesh(os.path.join(TEST_DATA, "neuron_mesh.npz")), True, init_pos="intra", quiet=True
             ),
             reference=None,
         ),

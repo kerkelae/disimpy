@@ -1,11 +1,9 @@
 """This module contains tests of the simulations module."""
 
 import math
-from importlib.resources import files
 from pathlib import Path
 
 import numba
-
 import numpy as np
 from numba import cuda
 import numpy.testing as npt
@@ -778,7 +776,7 @@ def test_mesh_diffusion():
     n_t = int(1e2)
     gradient = np.ones((1, n_t, 3))
     for dt in [1e-5, 1e-3, 1e-1]:
-        mesh_path = files("disimpy") / "data" / "neuron_mesh.npz"
+        mesh_path = DATA / "neuron_mesh.npz"
         example_mesh = np.load(mesh_path)
         faces = example_mesh["faces"]
         vertices = example_mesh["vertices"]

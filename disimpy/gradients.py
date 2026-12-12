@@ -160,40 +160,69 @@ def rotate_gradient(gradient, Rs):
 
 
 def pgse(delta, DELTA, n_t, bvals, bvecs):
-    """Generate a pulsed gradient spin echo gradient array.
+    """Generate a pulsed gradient spin echo gradient array with rectangular
+    pulses. The first pulse is from 0 to `delta` and the second pulse is from
+    `DELTA` to `DELTA + delta`.
 
     Parameters
     ----------
-    delta: float
-        Diffusion encoding time.
+    delta : float
+        Pulse duration in s.
     DELTA : float
-        Diffusion time.
+        Pulse separation (from the start of the first pulse to the start of the
+        second pulse) in s.
     n_t : int
-        The number of time points in the generated gradient array.
+        Number of time points.
     bvals : float or numpy.ndarray
-        b-value or an array of b-values.
+        b-values with shape (n_measurements,) in s/m^2.
     bvecs : numpy.ndarray
-        b-vector or array of b-vectors.
+        Directions of the gradient with shape (n_measurements, 3). A direction
+        can be zero if its b-value is zero.
 
     Returns
     -------
     gradient : numpy.ndarray
-        Gradient array.
+        Gradient array with shape (n_measurements, n_t, 3) in T/m.
     dt : float
-        Duration of a time step in the gradient array.
+        Duration of a time step in s.
     """
-    gradient = np.zeros((1, int(1e6), 3))
+    delta = utils._real("delta", delta)
+    DELTA = utils._real("DELTA", DELTA)
+    if not 0 < delta <= DELTA:
+        raise ValueError("`delta` must be positive and not larger than `DELTA`.")
+    n_t = utils._integer("n_t", n_t)
+    if n_t < 2:
+        raise ValueError("`n_t` must be at least 2.")
+    bvals = utils._array("bvals", np.atleast_1d(bvals), ("n_measurements",))
+    if np.any(bvals < 0):
+        raise ValueError("`bvals` must not be negative.")
+    bvecs = utils._array("bvecs", np.atleast_2d(bvecs), (len(bvals), 3))
+    norms = np.linalg.norm(bvecs, axis=1)
+    if np.any((norms == 0) & (bvals > 0)):
+        raise ValueError("`bvecs` must not be zero if the b-value is positive.")
+
+    # Each sample is the fraction of its trapezoidal-rule interval that a pulse
+    # covers, so that the area of each pulse is exactly `delta`
     T = delta + DELTA
-    dt = T / (gradient.shape[1] - 1)
-    gradient[0, 1 : np.round(delta / dt).astype(int), 0] = 1
-    gradient[0, -np.round(delta / dt).astype(int) : -1, 0] = -1
-    gradient, dt = interpolate_gradient(gradient, dt, n_t)
-    gradient = np.concatenate([gradient for _ in bvals], axis=0)
-    gradient = set_b(gradient, dt, bvals)
-    Rs = np.zeros((len(bvals), 3, 3))
-    for i, bvec in enumerate(bvecs):
-        Rs[i] = utils.vec2vec_rotmat(np.array([1.0, 0.0, 0.0]), bvec)
-    gradient = rotate_gradient(gradient, Rs)
+    dt = T / (n_t - 1)
+    t = np.linspace(0, T, n_t)
+    lo = np.maximum(t - dt / 2, 0)
+    hi = np.minimum(t + dt / 2, T)
+    pulse_1 = np.clip(np.minimum(hi, delta) - lo, 0, None) / (hi - lo)
+    pulse_2 = np.clip(hi - np.maximum(lo, DELTA), 0, None) / (hi - lo)
+    waveform = (pulse_1 - pulse_2)[np.newaxis, :, np.newaxis] * np.array([1.0, 0, 0])
+    amplitudes = np.sqrt(bvals / calc_b(waveform, dt)[0])
+    directions = np.divide(
+        bvecs,
+        norms[:, np.newaxis],
+        out=np.zeros_like(bvecs),
+        where=norms[:, np.newaxis] > 0,
+    )
+    gradient = (
+        amplitudes[:, np.newaxis, np.newaxis]
+        * waveform[:, :, 0:1]
+        * directions[:, np.newaxis, :]
+    )
     return gradient, dt
 
 

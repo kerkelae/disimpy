@@ -246,10 +246,15 @@ Each fix has a test that fails before the fix.
     the cylinder frame to `orientation`. Both kernels take `R` and `R.T` (lab
     to substrate frame) and use them the same way. New test. The benchmark
     signals do not change (max |z| = 0).
-- [ ] `pgse`: the docstring calls `delta` the diffusion encoding time and
+- [x] `pgse`: the docstring calls `delta` the diffusion encoding time and
   `DELTA` the diffusion time. They are the pulse duration and the pulse
   separation. Make the waveform directly, without the interpolation of 10^6
   time points.
+  - Evidence: each sample is the fraction of its trapezoidal interval that a
+    pulse covers, so each pulse has the area `delta`. Against
+    b = gamma^2 G^2 delta^2 (DELTA - delta/3): error 4e-6 with 1000 time
+    points (before: 8e-3) and 9e-4 with 57 (before: 0.12). Before, a zero
+    b-vector for b = 0 gave NaN (now zero). New tests fail before the change.
 - [ ] Consistency sweep. Known items on `main`:
   - Terms: walker, random walker, spin, and point; triangle and face;
     semiaxes and semi-axes; time point and time step.

@@ -14,6 +14,7 @@ During v0.4.0 development, read `PLAN.md` before you start work.
 - `disimpy/utils.py`: rotations and plots.
 - `disimpy/tests/`: tests and test data.
 - `docs/source/`: Sphinx documentation and notebooks.
+- `benchmarks/`: reference and benchmark scenarios, and their results.
 
 Update this file when the layout or the commands change.
 
@@ -23,6 +24,8 @@ Update this file when the layout or the commands change.
 - Test: `python -m pytest disimpy/tests`
 - `test_simulations.py` needs a physical NVIDIA GPU. The other tests run on a
   CPU.
+- Benchmark: `python benchmarks/run.py OUTPUT.json`, then
+  `python benchmarks/run.py --compare OUTPUT.json benchmarks/results/main.json`.
 
 ## Rules
 

@@ -106,10 +106,17 @@ Gate: the references and the benchmark results are recorded.
 
 ### 1. Packaging, CI, and repository
 
-- [ ] Add `pyproject.toml`. Define the version in one location and read it
+- [x] Add `pyproject.toml`. Define the version in one location and read it
   with `importlib.metadata`. Remove `setup.py`.
+  - Evidence: hatchling backend. Runtime dependencies: numba and numpy.
+    Matplotlib is the `plot` extra. The wheel installs and imports in a clean
+    Python 3.15 environment without matplotlib.
 - [ ] Put the test, docs, and lint dependencies in dependency groups.
-- [ ] Replace `np.trapz` (removed in NumPy 2).
+  - Evidence: `test`, `docs`, and `dev` groups added. The `lint` group comes
+    with Ruff.
+- [x] Replace `np.trapz` (removed in NumPy 2).
+  - Evidence: `np.trapezoid`. The CPU tests pass with NumPy 2.5.5 and
+    `-W error::DeprecationWarning`.
 - [ ] Move the tests to `tests/`. Remove `disimpy.tests` from the wheel.
   Convert the test meshes from `.pkl` to `.npz`. Put the tutorial meshes in
   package data.

@@ -2,7 +2,6 @@
 
 import math
 import sys
-import time
 import warnings
 
 import numba
@@ -1214,7 +1213,8 @@ def simulation(
                 step_l,
                 dt,
             )
-            stream.synchronize()
+            if traj or not quiet:
+                stream.synchronize()
             if traj:
                 positions = d_positions.copy_to_host(stream=stream)
                 _write_traj(traj, "a", positions)
@@ -1254,7 +1254,8 @@ def simulation(
                 max_iter,
                 epsilon,
             )
-            stream.synchronize()
+            if traj or not quiet:
+                stream.synchronize()
             if traj:
                 positions = d_positions.copy_to_host(stream=stream)
                 _write_traj(traj, "a", positions)
@@ -1286,7 +1287,8 @@ def simulation(
                 max_iter,
                 epsilon,
             )
-            stream.synchronize()
+            if traj or not quiet:
+                stream.synchronize()
             if traj:
                 positions = d_positions.copy_to_host(stream=stream)
                 _write_traj(traj, "a", positions)
@@ -1327,7 +1329,8 @@ def simulation(
                 max_iter,
                 epsilon,
             )
-            stream.synchronize()
+            if traj or not quiet:
+                stream.synchronize()
             if traj:
                 positions = d_positions.copy_to_host(stream=stream)
                 _write_traj(traj, "a", positions)
@@ -1393,8 +1396,8 @@ def simulation(
                 epsilon,
                 substrate.perm_prob,
             )
-            stream.synchronize()
-            time.sleep(1e-2)
+            if traj or not quiet:
+                stream.synchronize()
             if traj:
                 positions = d_positions.copy_to_host(stream=stream)
                 _write_traj(traj, "a", positions)
@@ -1404,6 +1407,8 @@ def simulation(
 
     else:
         raise ValueError(f"Incorrect value ({substrate}) for substrate")
+
+    stream.synchronize()
 
     # Check if the intersection algorithm iteration limit was exceeded
     iter_exc = d_iter_exc.copy_to_host(stream=stream)

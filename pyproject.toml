@@ -39,7 +39,7 @@ dev = [
 ]
 
 [tool.hatch.build.targets.sdist]
-include = ["disimpy", "tests", "README.rst", "license.txt", "pyproject.toml"]
+include = ["disimpy", "tests", "README.rst", "LICENSE", "pyproject.toml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

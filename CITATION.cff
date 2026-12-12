@@ -1,0 +1,31 @@
+cff-version: 1.2.0
+message: If you use Disimpy, please cite the article below.
+title: Disimpy
+type: software
+authors:
+  - given-names: Leevi
+    family-names: Kerkelä
+    orcid: https://orcid.org/0000-0001-9446-4305
+license: MIT
+repository-code: https://github.com/kerkelae/disimpy
+url: https://disimpy.readthedocs.io
+preferred-citation:
+  type: article
+  title: "Disimpy: A massively parallel Monte Carlo simulator for generating
+    diffusion-weighted MRI data in Python"
+  authors:
+    - given-names: Leevi
+      family-names: Kerkelä
+      orcid: https://orcid.org/0000-0001-9446-4305
+    - given-names: Fabio
+      family-names: Nery
+    - given-names: Matt
+      family-names: Hall
+    - given-names: Chris
+      family-names: Clark
+  journal: Journal of Open Source Software
+  volume: 5
+  issue: 52
+  start: 2527
+  year: 2020
+  doi: 10.21105/joss.02527

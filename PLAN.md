@@ -139,8 +139,11 @@ Gate: the references and the benchmark results are recorded.
   on `main`, and secret scanning.
 - [ ] Add the release workflow. The owner must add the trusted publishers on
   PyPI and TestPyPI.
-- [ ] Rename `license.txt` to `LICENSE`. Check the name of the Read the Docs
+- [x] Rename `license.txt` to `LICENSE`. Check the name of the Read the Docs
   configuration file. Add `CITATION.cff` for the JOSS paper.
+  - Evidence: `.readthedocs.yaml` is the documented name. `cffconvert
+    --validate` passes. The wheel contains `LICENSE` and
+    `License-Expression: MIT`.
 
 Gate: CI passes. The wheel installs and imports on Linux and Windows.
 

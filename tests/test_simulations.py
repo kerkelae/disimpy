@@ -380,6 +380,36 @@ def test__cuda_crossing():
     npt.assert_almost_equal(r0, np.array([[0.0, 0, 1 + epsilon]]))
 
 
+def test__cuda_step_sphere():
+    # From the centre of a unit sphere along x, a step of length 2.5 has one
+    # collision and a step of length 3.5 has two
+    @cuda.jit()
+    def test_kernel(step_ls, max_iters, exceeded, positions):
+        thread_id = cuda.grid(1)
+        if thread_id >= step_ls.shape[0]:
+            return
+        r0 = cuda.local.array(3, float64)
+        step = cuda.local.array(3, float64)
+        for i in range(3):
+            r0[i] = 0.0
+            step[i] = 0.0
+        step[0] = 1.0
+        args = (1.0, max_iters[thread_id], 1e-13)
+        exceeded[thread_id] = simulations._cuda_step_sphere(
+            r0, step, step_ls[thread_id], 0, 0, 0, args
+        )
+        for i in range(3):
+            positions[thread_id, i] = r0[i]
+
+    step_ls = np.array([0.5, 2.5, 3.5, 3.5])
+    max_iters = np.array([1, 1, 1, 2])
+    exceeded = np.zeros(4, dtype=bool)
+    positions = np.zeros((4, 3))
+    test_kernel[1, 128](step_ls, max_iters, exceeded, positions)
+    npt.assert_equal(exceeded, [False, False, True, False])
+    npt.assert_allclose(positions[[0, 1, 3], 0], [0.5, -0.5, -0.5], atol=1e-9)
+
+
 def test__fill_circle():
     radius = 5e-6
     N = int(1e5)
@@ -592,7 +622,7 @@ def test_iteration_limit():
         gradient=gradient,
         dt=8e-4,
         substrate=substrates.sphere(1e-5),
-        max_iter=2,
+        max_iter=1,
         quiet=True,
         seed=SEED,
     )

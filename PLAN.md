@@ -1,6 +1,6 @@
 # Plan for v0.4.0
 
-Status: Phase 4. Phase 1 waits for the owner steps. Base branch:
+Status: Phase 6. Phase 1 and Phase 6 wait for the owner steps. Base branch:
 `release/v0.4.0`. Updated: 12 December 2026.
 
 ## Goals
@@ -366,11 +366,18 @@ Gate: the benchmarks show the gains, and all GPU tests pass.
 
 ### 5. Documentation
 
-- [ ] Installation: Linux, Windows, drivers, and the `cu12` and `cu13` extras.
-- [ ] Run the tutorial and the validation notebooks on the GPU. Store the
+- [x] Installation: Linux, Windows, drivers, and the `cu12` and `cu13` extras.
+  - Evidence: `installation.rst` (from #50).
+- [x] Run the tutorial and the validation notebooks on the GPU. Store the
   outputs, because Read the Docs has no GPU.
-- [ ] Make the API reference agree with the code.
-- [ ] Write the release notes.
+  - Evidence: both notebooks run without errors or warnings on the RTX 5070
+    Laptop GPU. `nbsphinx_execute = "never"`. The validation signals agree
+    with MISST and the analytical results. The b-value axis label is in
+    s/m^2 (before: ms/um^2 for values in s/m^2).
+- [x] Make the API reference agree with the code.
+  - Evidence: `sphinx -W` builds the reference without warnings.
+- [x] Write the release notes.
+  - Evidence: `docs/source/release_notes.rst`.
 
 ### 6. Release
 

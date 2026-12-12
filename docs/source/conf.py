@@ -38,6 +38,9 @@ extensions = [
     "nbsphinx",
 ]
 
+# Read the Docs has no GPU, so use the stored outputs of the notebooks
+nbsphinx_execute = "never"
+
 # Add any paths that contain templates here, relative to this directory.
 templates_path = ["_templates"]
 

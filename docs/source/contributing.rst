@@ -93,7 +93,7 @@ confirm that it works as expected by executing the following in
     make html
 
 This will generate a local copy of the documentation in ``docs/_build/html``.
-Once the changes are merged with the master branch, the online documentation is
+Once the changes are merged with the main branch, the online documentation is
 automatically updated. Requirements for generating the documentation locally
 are in the ``docs`` dependency group of ``pyproject.toml``, and they can be
 installed with pip:

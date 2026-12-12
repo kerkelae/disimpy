@@ -79,10 +79,18 @@ jobs:
           python-version: "3.15"
       - run: python -m pip install --upgrade pip build
       - run: python -m build
-      - name: Install the wheel in a new environment and import it
+      - name: Install the wheel in a new environment and load its data
         shell: bash
         run: |
           python -m venv /tmp/venv
           if [ -d /tmp/venv/Scripts ]; then bin=/tmp/venv/Scripts; else bin=/tmp/venv/bin; fi
           "$bin/python" -m pip install dist/*.whl
-          cd /tmp && "$bin/python" -c "import disimpy; print(disimpy.__version__)"
+          cd /tmp && "$bin/python" -c "
+          from importlib.resources import files
+          import numpy as np
+          import disimpy
+          data = files('disimpy') / 'data'
+          np.load(data / 'example_mesh.npz')['faces']
+          assert (data / 'neuron_mesh.stl').is_file()
+          print(disimpy.__version__)
+          "

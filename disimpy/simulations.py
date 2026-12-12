@@ -699,10 +699,12 @@ def _ul_subvoxel_overlap_periodic(xs, x1, x2):
 
 @cuda.jit(device=True)
 def _cuda_update_phases(phases, gradient, positions, walker, t, dt):
-    """Add the phase change of walker `walker` at time point `t`."""
+    """Add the phase of walker `walker` at time point `t` (trapezoidal rule)."""
+    w = 0.5 if t == gradient.shape[1] - 1 else 1.0
     for m in range(gradient.shape[0]):
         phases[m, walker] += (
-            GAMMA
+            w
+            * GAMMA
             * dt
             * (
                 (gradient[m, t, 0] * positions[walker, 0])
@@ -1047,7 +1049,8 @@ def simulation(
     gradient : numpy.ndarray
         Floating-point array of shape (number of measurements, number of time
         points, 3). Array elements represent the gradient magnitude at a time
-        point along an axis in SI units (T/m).
+        point along an axis in SI units (T/m). Time point `i` is at time
+        `i * dt`. The walkers take one step between two time points.
     dt : float
         Duration of a time step in the gradient array in SI units (s).
     substrate : disimpy.substrates._Substrate
@@ -1097,6 +1100,7 @@ def simulation(
     if (
         not isinstance(gradient, np.ndarray)
         or gradient.ndim != 3
+        or gradient.shape[1] < 2
         or gradient.shape[2] != 3
         or not np.issubdtype(gradient.dtype, np.floating)
     ):
@@ -1134,7 +1138,7 @@ def simulation(
 
     if not quiet:
         print(f"Number of random walkers = {n_walkers}")
-        print(f"Number of steps = {gradient.shape[1]}")
+        print(f"Number of steps = {gradient.shape[1] - 1}")
         print(f"Step length = {step_l} m")
         print(f"Step duration = {dt} s")
 
@@ -1215,14 +1219,15 @@ def simulation(
         raise ValueError(f"Incorrect value ({substrate}) for substrate")
 
     # Run the simulation
+    positions = np.ascontiguousarray(positions, dtype=np.float64)
     if traj:
         _write_traj(traj, "w", positions)
     d_positions = cuda.to_device(positions, stream=stream)
-    d_gradient = cuda.to_device(
-        np.ascontiguousarray(gradient, dtype=np.float64), stream=stream
-    )
-    d_phases = cuda.to_device(np.zeros((gradient.shape[0], n_walkers)), stream=stream)
-    for t in range(gradient.shape[1]):
+    gradient = np.ascontiguousarray(gradient, dtype=np.float64)
+    d_gradient = cuda.to_device(gradient, stream=stream)
+    phases = 0.5 * GAMMA * dt * gradient[:, 0, :] @ positions.T
+    d_phases = cuda.to_device(phases, stream=stream)
+    for t in range(1, gradient.shape[1]):
         kernel[gs, bs, stream](
             d_positions, d_gradient, d_phases, seed, t, step_l, dt, *args
         )

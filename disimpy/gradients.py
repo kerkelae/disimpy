@@ -2,7 +2,8 @@
 
 Gradient arrays are numpy.ndarray instances with shape (number of measurements,
 number of time points, 3). Gradient array elements are floats representing the
-gradient magnitude in SI units (T/m).
+gradient magnitude in SI units (T/m). Time point `i` is at time `i * dt`, so a
+gradient array with `n_t` time points has the duration `(n_t - 1) * dt`.
 """
 
 import numpy as np

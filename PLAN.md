@@ -132,7 +132,9 @@ Gate: the references and the benchmark results are recorded.
   Windows, docs build, and wheel build and installation.
   - Evidence: all 10 jobs pass on #46, including the Windows tests and the
     wheel installation on Windows.
-- [ ] Use Dependabot for GitHub Actions only.
+- [x] Use Dependabot for GitHub Actions only.
+  - Evidence: monthly grouped updates with a 7-day cooldown. Dependabot reads
+    the configuration from `main`, so it starts after the release merge.
 - [ ] Repository settings: read-only workflow token (done), a required CI check
   on `main`, and secret scanning.
 - [ ] Add the release workflow. The owner must add the trusted publishers on

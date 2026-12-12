@@ -3,14 +3,11 @@
 import math
 from pathlib import Path
 
-import numba
 import numpy as np
 import numpy.testing as npt
-from numba import cuda
-from numba.cuda.random import (
-    create_xoroshiro128p_states,
-)
-from scipy.stats import kstest, normaltest
+from numba_cuda_mlir import cuda
+from numba_cuda_mlir.cuda import float64
+from scipy.stats import kstest
 
 from disimpy import gradients, simulations, substrates, utils
 
@@ -109,34 +106,78 @@ def test__cuda_triangle_normal():
     return
 
 
+def test__philox():
+    @cuda.jit()
+    def test_kernel(counters, seed, out):
+        thread_id = cuda.grid(1)
+        if thread_id >= counters.shape[0]:
+            return
+        c = counters[thread_id]
+        out[thread_id, 0], out[thread_id, 1], out[thread_id, 2], out[thread_id, 3] = (
+            simulations._philox(c[0], c[1], c[2], c[3], seed)
+        )
+
+    # Known-answer tests of the Random123 library
+    for counter, seed, desired in [
+        ([0, 0, 0, 0], 0, [0x6627E8D5, 0xE169C58D, 0xBC57AC4C, 0x9B00DBD8]),
+        (
+            [0x243F6A88, 0x85A308D3, 0x13198A2E, 0x03707344],
+            0x299F31D0A4093822,
+            [0xD16CFE09, 0x94FDCCEB, 0x5001E420, 0x24126EA1],
+        ),
+    ]:
+        out = np.zeros((1, 4), dtype=np.uint32)
+        test_kernel[1, 32](np.array([counter], dtype=np.uint32), seed, out)
+        npt.assert_equal(out[0], np.array(desired, dtype=np.uint32))
+
+
+def test__uniform():
+    @cuda.jit()
+    def test_kernel(seed, out):
+        thread_id = cuda.grid(1)
+        if thread_id >= out.shape[0]:
+            return
+        a, b, _, _ = simulations._philox(thread_id, 0, 0, 0, seed)
+        out[thread_id] = simulations._uniform(a, b)
+
+    n = int(1e6)
+    out = np.zeros(n)
+    test_kernel[math.ceil(n / 128), 128](SEED, out)
+    npt.assert_equal(np.all((out > 0) & (out < 1)), True)
+    npt.assert_almost_equal(np.mean(out), 1 / 2, 3)
+    npt.assert_almost_equal(np.var(out), 1 / 12, 3)
+    _, p = kstest(out, "uniform")
+    npt.assert_equal(p > 1e-3, True)
+
+
 def test__cuda_random_step():
     @cuda.jit()
-    def test_kernel(steps, rng_states):
+    def test_kernel(steps, seed, t):
         thread_id = cuda.grid(1)
         if thread_id >= steps.shape[0]:
             return
-        simulations._cuda_random_step(steps[thread_id, :], rng_states, thread_id)
-        return
+        simulations._cuda_random_step(steps[thread_id, :], seed, thread_id, t)
 
     N = int(1e5)
-    seeds = [1, 1, 12]
-    steps = np.zeros((len(seeds), N, 3))
-    block_size = 128
-    grid_size = int(math.ceil(N / block_size))
-    for i, seed in enumerate(seeds):
-        stream = cuda.stream()
-        rng_states = create_xoroshiro128p_states(
-            grid_size * block_size, seed=seed, stream=stream
-        )
-        test_kernel[grid_size, block_size, stream](steps[i, :, :], rng_states)
-        stream.synchronize()
+    steps = np.zeros((4, N, 3))
+    for i, (seed, t, block_size) in enumerate(
+        [(1, 0, 128), (1, 0, 64), (12, 0, 128), (1, 1, 128)]
+    ):
+        grid_size = int(math.ceil(N / block_size))
+        test_kernel[grid_size, block_size](steps[i], seed, t)
     npt.assert_equal(steps[0], steps[1])
     npt.assert_equal(np.all(steps[0] != steps[2]), True)
-    npt.assert_almost_equal(np.mean(np.sum(steps[1::], axis=1) / N), 0, 3)
-    _, p = normaltest(steps[1::].ravel())
-    npt.assert_almost_equal(p, 0)
-    npt.assert_almost_equal(np.linalg.norm(steps, axis=2), np.ones((len(seeds), N)))
-    return
+    npt.assert_equal(np.all(steps[0] != steps[3]), True)
+    npt.assert_almost_equal(np.linalg.norm(steps, axis=2), np.ones((4, N)))
+    npt.assert_almost_equal(np.mean(steps, axis=1), np.zeros((4, 3)), 2)
+    npt.assert_almost_equal(
+        np.mean(steps[..., :, None] * steps[..., None, :], axis=1),
+        np.tile(np.eye(3) / 3, (4, 1, 1)),
+        2,
+    )
+    for i in range(3):
+        _, p = kstest((steps[0, :, i] + 1) / 2, "uniform")
+        npt.assert_equal(p > 1e-3, True)
 
 
 def test__cuda_mat_mul():
@@ -234,7 +275,7 @@ def test__cuda_ray_triangle_intersection_check():
         thread_id = cuda.grid(1)
         if thread_id >= ds.shape[0]:
             return
-        ds[thread_id, :] = simulations._cuda_ray_triangle_intersection_check(
+        ds[thread_id, 0] = simulations._cuda_ray_triangle_intersection_check(
             triangle, r0s[thread_id, :], steps[thread_id, :]
         )
         return
@@ -304,7 +345,7 @@ def test__cuda_reflection():
         triangle = triangle[thread_id]
         d = simulations._cuda_ray_triangle_intersection_check(triangle, r0, step)
         if d > 0 and d < step_l:
-            normal = cuda.local.array(3, numba.float64)
+            normal = cuda.local.array(3, float64)
             simulations._cuda_triangle_normal(triangle, normal)
             simulations._cuda_reflection(r0, step, d, normal, epsilon)
         return
@@ -338,7 +379,7 @@ def test__cuda_crossing():
         triangle = triangle[thread_id]
         d = simulations._cuda_ray_triangle_intersection_check(triangle, r0, step)
         if d > 0 and d < step_l:
-            normal = cuda.local.array(3, numba.float64)
+            normal = cuda.local.array(3, float64)
             simulations._cuda_triangle_normal(triangle, normal)
             simulations._cuda_crossing(r0, step, d, normal, epsilon)
         return

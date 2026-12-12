@@ -11,7 +11,7 @@ license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Leevi Kerkelä", email = "leevi.kerkela@protonmail.com" }]
 requires-python = ">=3.11"
-dependencies = ["numba>=0.60", "numpy>=2"]
+dependencies = ["numba>=0.60", "numba-cuda-mlir>=0.6.1", "numpy>=2"]
 classifiers = [
     "Environment :: GPU :: NVIDIA CUDA",
     "Intended Audience :: Science/Research",
@@ -21,6 +21,8 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
+cu12 = ["numba-cuda-mlir[cu12]>=0.6.1"]
+cu13 = ["numba-cuda-mlir[cu13]>=0.6.1"]
 plot = ["matplotlib>=3.8"]
 
 [project.urls]

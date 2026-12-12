@@ -53,7 +53,7 @@ a-fork>`_.
 
    .. code-block::
 
-        pip install -e . --group dev
+        pip install -e ".[cu13]" --group dev
 
 Code style
 ##########

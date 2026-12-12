@@ -21,7 +21,7 @@ Update this file when the layout or the commands change.
 
 ## Commands
 
-- Install: `pip install -e . --group dev`
+- Install: `pip install -e ".[cu13]" --group dev` (or `cu12`)
 - Test: `python -m pytest`
 - Lint and format: `ruff check .` and `ruff format .`
 - `test_simulations.py` needs a physical NVIDIA GPU. The other tests run on a

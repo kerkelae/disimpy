@@ -128,8 +128,10 @@ Gate: the references and the benchmark results are recorded.
   - Evidence: rules `E4`, `E7`, `E9`, `F`, `I`, and `UP`. `ruff check .` and
     `ruff format --check .` pass. The changes are mechanical. The test results
     do not change.
-- [ ] CI: lint, CPU tests on Linux for Python 3.11 to 3.15, CPU tests on
+- [x] CI: lint, CPU tests on Linux for Python 3.11 to 3.15, CPU tests on
   Windows, docs build, and wheel build and installation.
+  - Evidence: all 10 jobs pass on #46, including the Windows tests and the
+    wheel installation on Windows.
 - [ ] Use Dependabot for GitHub Actions only.
 - [ ] Repository settings: read-only workflow token (done), a required CI check
   on `main`, and secret scanning.

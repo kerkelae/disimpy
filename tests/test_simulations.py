@@ -1,6 +1,7 @@
 """This module contains tests of the simulations module."""
 
 import math
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -644,6 +645,22 @@ def test_add_noise_to_data():
         ),
         True,
     )
+
+
+def test_no_warnings():
+    gradient, dt = example_gradient()
+    mesh = np.load(DATA / "sphere_mesh.npz")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        for substrate in [
+            substrates.free(),
+            substrates.mesh(
+                mesh["vertices"], mesh["faces"], False, init_pos="intra", quiet=True
+            ),
+        ]:
+            simulations.simulation(
+                100, 2e-9, gradient, dt, substrate, seed=SEED, quiet=True
+            )
 
 
 def test_free_diffusion(tmp_path):

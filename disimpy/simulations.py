@@ -539,34 +539,36 @@ def _fill_mesh(n_points, substrate, intra, seed, cuda_bs=128):
     points_sampled = False
     points = np.array([])
     n_round = 0
-    while not points_sampled:
-        new_points = np.ones((n_points, 3)).astype(np.float64) * math.inf
-        d_points = cuda.to_device(new_points, stream=stream)
-        _cuda_fill_mesh[gs, bs, stream](
-            d_points,
-            seed,
-            n_round,
-            intra,
-            d_vertices,
-            d_faces,
-            d_voxel_size,
-            d_triangle_indices,
-            d_subvoxel_indices,
-            d_xs,
-            d_ys,
-            d_zs,
-            d_n_sv,
-            len(substrate.faces) - (0 if substrate.periodic else 12),
-        )
-        stream.synchronize()
-        new_points = d_points.copy_to_host(stream=stream)
-        if len(points) == 0:
-            points = new_points[~np.isinf(new_points)[:, 0]]
-        else:
-            points = np.vstack((points, new_points[~np.isinf(new_points)[:, 0]]))
-        if points.shape[0] >= n_points:
-            points_sampled = True
-        n_round += 1
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", "Grid size", module="numba_cuda_mlir")
+        while not points_sampled:
+            new_points = np.ones((n_points, 3)).astype(np.float64) * math.inf
+            d_points = cuda.to_device(new_points, stream=stream)
+            _cuda_fill_mesh[gs, bs, stream](
+                d_points,
+                seed,
+                n_round,
+                intra,
+                d_vertices,
+                d_faces,
+                d_voxel_size,
+                d_triangle_indices,
+                d_subvoxel_indices,
+                d_xs,
+                d_ys,
+                d_zs,
+                d_n_sv,
+                len(substrate.faces) - (0 if substrate.periodic else 12),
+            )
+            stream.synchronize()
+            new_points = d_points.copy_to_host(stream=stream)
+            if len(points) == 0:
+                points = new_points[~np.isinf(new_points)[:, 0]]
+            else:
+                points = np.vstack((points, new_points[~np.isinf(new_points)[:, 0]]))
+            if points.shape[0] >= n_points:
+                points_sampled = True
+            n_round += 1
     return points[0:n_points]
 
 
@@ -1210,18 +1212,20 @@ def simulation(
     d_gradient = cuda.to_device(gradient, stream=stream)
     phases = 0.5 * GAMMA * dt * gradient[:, 0, :] @ positions.T
     d_phases = cuda.to_device(phases, stream=stream)
-    for t in range(1, gradient.shape[1]):
-        kernel[gs, bs, stream](
-            d_positions, d_gradient, d_phases, seed, t, step_l, dt, *args
-        )
-        if traj or not quiet:
-            stream.synchronize()
-        if traj:
-            positions = d_positions.copy_to_host(stream=stream)
-            _write_traj(traj, "a", positions)
-        if not quiet:
-            sys.stdout.write(f"\r{np.round((t / gradient.shape[1]) * 100, 1)}%")
-            sys.stdout.flush()
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", "Grid size", module="numba_cuda_mlir")
+        for t in range(1, gradient.shape[1]):
+            kernel[gs, bs, stream](
+                d_positions, d_gradient, d_phases, seed, t, step_l, dt, *args
+            )
+            if traj or not quiet:
+                stream.synchronize()
+            if traj:
+                positions = d_positions.copy_to_host(stream=stream)
+                _write_traj(traj, "a", positions)
+            if not quiet:
+                sys.stdout.write(f"\r{np.round((t / gradient.shape[1]) * 100, 1)}%")
+                sys.stdout.flush()
     stream.synchronize()
 
     # Check if the intersection algorithm iteration limit was exceeded
@@ -1229,7 +1233,9 @@ def simulation(
     if np.any(iter_exc):
         warnings.warn(
             "Maximum number of iterations was exceeded in the intersection "
-            + f"check algorithm for walkers {np.where(iter_exc)[0]}"
+            + f"check algorithm for walkers {np.where(iter_exc)[0]}",
+            RuntimeWarning,
+            stacklevel=2,
         )
 
     # Calculate the signals

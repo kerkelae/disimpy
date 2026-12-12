@@ -224,7 +224,13 @@ Each fix has a test that fails before the fix.
     `add_noise_to_data` uses a `Generator`: before, `seed=0` was not
     reproducible, and the function changed the global NumPy state. The tests
     give the seed explicitly. New tests fail before the change.
-- [ ] Remove the package-wide warning filters (#28).
+- [x] Remove the package-wide warning filters (#28).
+  - Evidence: `import disimpy` does not change `warnings.filters`. The only
+    warning of a simulation was the low-occupancy warning of Numba-CUDA-MLIR,
+    which it gives for fewer than 128 blocks (16 384 walkers). `simulation`
+    and `_fill_mesh` ignore it only around their own launches. The iteration
+    warning has `RuntimeWarning` and `stacklevel=2`. New tests fail before the
+    change.
 - [ ] Validation: accept all real numbers and real arrays. Use the error
   conventions.
 - [ ] Rotations: in the cylinder code, `R` rotates from the lab frame to the

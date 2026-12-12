@@ -169,8 +169,11 @@ for the comparison.
     results do not depend on the block size. It agrees with the Random123
     known-answer vectors. One draw gives a uniform unit step from two uniform
     numbers.
-- [ ] Use one flow for all substrates: prepare, run, and reduce. Use one phase
+- [x] Use one flow for all substrates: prepare, run, and reduce. Use one phase
   update.
+  - Evidence: one time loop and one `_cuda_update_phases`. The kernels take
+    the gradient array without a split into x, y, and z. Signals are
+    bit-identical in all scenarios. Run times do not change (1.0 to 1.2).
 - [x] Remove `time.sleep` from the mesh time loop and the host
   synchronisations that are not necessary.
   - Evidence: the loop synchronises only for a trajectory or the progress

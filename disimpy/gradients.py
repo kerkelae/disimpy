@@ -1,8 +1,7 @@
-"""This module contains code for creating and manipulating gradient arrays.
+"""Create gradient arrays and calculate q-vectors and b-values.
 
-Gradient arrays are numpy.ndarray instances with shape (number of measurements,
-number of time points, 3). Gradient array elements are floats representing the
-gradient magnitude in SI units (T/m). Time point `i` is at time `i * dt`, so a
+A gradient array has the shape (n_measurements, n_t, 3) and contains the
+gradient in T/m at each time point. Time point `i` is at time `i * dt`, so a
 gradient array with `n_t` time points has the duration `(n_t - 1) * dt`.
 """
 
@@ -10,27 +9,27 @@ import numpy as np
 
 from . import utils
 
-GAMMA = 267.513e6  # Gyromagnetic ratio of the simulated spins
+GAMMA = 267.513e6  # Gyromagnetic ratio of the proton in rad/s/T
 
 
 def interpolate_gradient(gradient, dt, n_t):
-    """Interpolate the gradient array to have `n_t` time points.
+    """Interpolate a gradient array linearly to `n_t` time points.
 
     Parameters
     ----------
     gradient : numpy.ndarray
-        Gradient array with shape (n of measurements, n of time points, 3).
+        Gradient array with shape (n_measurements, n_t, 3) in T/m.
     dt : float
-        Duration of a time step in the gradient array.
+        Duration of a time step in s.
     n_t : int
-        The number of time points in the gradient array after interpolation.
+        Number of time points after the interpolation.
 
     Returns
     -------
-    interp_g : numpy.ndarray
-        Interpolated gradient array.
+    gradient : numpy.ndarray
+        Gradient array with shape (n_measurements, n_t, 3) in T/m.
     dt : float
-        Duration of a time step in the interpolated gradient array.
+        Duration of a time step of the interpolated gradient array in s.
     """
     gradient = utils._array("gradient", gradient, ("n_measurements", "n_t", 3))
     dt = utils._real("dt", dt)
@@ -53,19 +52,19 @@ def interpolate_gradient(gradient, dt, n_t):
 
 
 def calc_q(gradient, dt):
-    """Calculate the q-vector array corresponding to the gradient array.
+    """Calculate the q-vectors at the time points with the trapezoidal rule.
 
     Parameters
     ----------
     gradient : numpy.ndarray
-        Gradient array with shape (n of measurements, n of time points, 3).
+        Gradient array with shape (n_measurements, n_t, 3) in T/m.
     dt : float
-        Duration of a time step in the gradient array.
+        Duration of a time step in s.
 
     Returns
     -------
     q : numpy.ndarray
-        q-vector array.
+        q-vectors with shape (n_measurements, n_t, 3) in rad/m.
     """
     gradient = utils._array("gradient", gradient, ("n_measurements", "n_t", 3))
     dt = utils._real("dt", dt)
@@ -82,19 +81,19 @@ def calc_q(gradient, dt):
 
 
 def calc_b(gradient, dt):
-    """Calculate b-values of the gradient array.
+    """Calculate the b-values with the trapezoidal rule.
 
     Parameters
     ----------
     gradient : numpy.ndarray
-        Gradient array with shape (n of measurements, n of time points, 3).
+        Gradient array with shape (n_measurements, n_t, 3) in T/m.
     dt : float
-        Duration of a time step in gradient array.
+        Duration of a time step in s.
 
     Returns
     -------
     b : numpy.ndarray
-        b-values.
+        b-values with shape (n_measurements,) in s/m^2.
     """
     q = calc_q(gradient, dt)
     b = np.trapezoid(np.linalg.norm(q, axis=2) ** 2, axis=1, dx=dt)
@@ -102,21 +101,21 @@ def calc_b(gradient, dt):
 
 
 def set_b(gradient, dt, b):
-    """Scale the gradient array magnitude to correspond to given b-values.
+    """Scale a gradient array so that it has the given b-values.
 
     Parameters
     ----------
     gradient : numpy.ndarray
-        Gradient array with shape (n of measurements, n of time points, 3).
+        Gradient array with shape (n_measurements, n_t, 3) in T/m.
     dt : float
-        Duration of a time step in gradient array.
+        Duration of a time step in s.
     b : float or numpy.ndarray
-        b-value or an array of b-values with length equal to n of measurements.
+        b-value or b-values with shape (n_measurements,) in s/m^2.
 
     Returns
     -------
-    scaled_g : numpy.ndarray
-        Scaled gradient array.
+    gradient : numpy.ndarray
+        Scaled gradient array with shape (n_measurements, n_t, 3) in T/m.
     """
     gradient = utils._array("gradient", gradient, ("n_measurements", "n_t", 3))
     dt = utils._real("dt", dt)
@@ -128,35 +127,29 @@ def set_b(gradient, dt, b):
     b_0 = calc_b(gradient, dt)
     if np.any(np.isclose(b_0, 0)):
         raise ValueError("`gradient` must not contain measurements with b = 0.")
-    ratio = b / b_0
-    scaled_g = gradient * np.sqrt(ratio)[:, np.newaxis, np.newaxis]
-    return scaled_g
+    return gradient * np.sqrt(b / b_0)[:, np.newaxis, np.newaxis]
 
 
 def rotate_gradient(gradient, Rs):
-    """Rotate the gradient array of each measurement according to the
-    corresponding rotation matrix.
+    """Rotate the gradient of each measurement with its rotation matrix.
 
     Parameters
     ----------
     gradient : numpy.ndarray
-        Gradient array with shape (n of measurements, n of time points, 3).
+        Gradient array with shape (n_measurements, n_t, 3) in T/m.
     Rs : numpy.ndarray
-        Rotation matrix array with shape (n of measurements, 3, 3).
+        Rotation matrices with shape (n_measurements, 3, 3).
 
     Returns
     -------
-    g : numpy.ndarray
-        Rotated gradient array.
+    gradient : numpy.ndarray
+        Rotated gradient array with shape (n_measurements, n_t, 3) in T/m.
     """
     gradient = utils._array("gradient", gradient, ("n_measurements", "n_t", 3))
     Rs = utils._array("Rs", Rs, (len(gradient), 3, 3))
     for i, R in enumerate(Rs):
         utils._rotation(f"Rs[{i}]", R)
-    g = np.zeros(gradient.shape)
-    for i, R in enumerate(Rs):
-        g[i, :, :] = np.matmul(R, gradient[i, :, :].T).T
-    return g
+    return np.einsum("mij,mtj->mti", Rs, gradient)
 
 
 def pgse(delta, DELTA, n_t, bvals, bvecs):
@@ -227,22 +220,21 @@ def pgse(delta, DELTA, n_t, bvals, bvecs):
 
 
 def load_camino_scheme_file(path):
-    """Generate a gradient array from a Camino general waveform scheme file. All
-    waveforms must have the same number of steps and the same time step
-    duration. For details, see
-    http://camino.cs.ucl.ac.uk/index.php?n=Tutorials.GenwaveTutorial.
+    """Load a gradient array from a Camino general waveform scheme file. All
+    waveforms must have the same number of time points and the same time step.
+    See http://camino.cs.ucl.ac.uk/index.php?n=Tutorials.GenwaveTutorial.
 
     Parameters
     ----------
-    path : str
-        Path to the Camino scheme file.
+    path : str or os.PathLike
+        Path of the scheme file.
 
     Returns
     -------
     gradient : numpy.ndarray
-        Gradient array.
+        Gradient array with shape (n_measurements, n_t, 3) in T/m.
     dt : float
-        Duration of a time step in the gradient array.
+        Duration of a time step in s.
     """
     with open(path) as file:
         if file.readline().strip() != "VERSION: GRADIENT_WAVEFORM":

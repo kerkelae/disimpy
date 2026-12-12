@@ -1,4 +1,4 @@
-"""This module contains code for running diffusion-weighted MR simulations."""
+"""Simulate diffusion-weighted MR signals with random walks on a GPU."""
 
 import math
 import os
@@ -16,34 +16,13 @@ from .gradients import GAMMA
 
 @cuda.jit(device=True)
 def _cuda_dot_product(a, b):
-    """Calculate the dot product between two 1D arrays of length 3.
-
-    Parameters
-    ----------
-    a : numba.cuda.cudadrv.devicearray.DeviceNDArray
-    b : numba.cuda.cudadrv.devicearray.DeviceNDArray
-
-    Returns
-    -------
-    float
-    """
+    """Return the dot product of two vectors of length 3."""
     return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 
 
 @cuda.jit(device=True)
 def _cuda_cross_product(a, b, c):
-    """Calculate the cross product between two 1D arrays of length 3.
-
-    Parameters
-    ----------
-    a : numba.cuda.cudadrv.devicearray.DeviceNDArray
-    b : numba.cuda.cudadrv.devicearray.DeviceNDArray
-    c : numba.cuda.cudadrv.devicearray.DeviceNDArray
-
-    Returns
-    -------
-    None
-    """
+    """Write the cross product of `a` and `b` to `c`."""
     c[0] = a[1] * b[2] - a[2] * b[1]
     c[1] = a[2] * b[0] - a[0] * b[2]
     c[2] = a[0] * b[1] - a[1] * b[0]
@@ -51,16 +30,7 @@ def _cuda_cross_product(a, b, c):
 
 @cuda.jit(device=True)
 def _cuda_normalise_vector(v):
-    """Scale 1D array of length 3 so that it has unit length.
-
-    Parameters
-    ----------
-    v : numba.cuda.cudadrv.devicearray.DeviceNDArray
-
-    Returns
-    -------
-    None
-    """
+    """Scale a vector of length 3 to unit length."""
     length = math.sqrt(_cuda_dot_product(v, v))
     for i in range(3):
         v[i] = v[i] / length
@@ -68,17 +38,7 @@ def _cuda_normalise_vector(v):
 
 @cuda.jit(device=True)
 def _cuda_triangle_normal(triangle, normal):
-    """Calculate the normal vector of a triangle.
-
-    Parameters
-    ----------
-    triangle : numba.cuda.cudadrv.devicearray.DeviceNDArray
-    normal : numba.cuda.cudadrv.devicearray.DeviceNDArray
-
-    Returns
-    -------
-    None
-    """
+    """Write the unit normal vector of `triangle` to `normal`."""
     v = cuda.local.array(3, float64)
     k = cuda.local.array(3, float64)
     for i in range(3):
@@ -90,19 +50,7 @@ def _cuda_triangle_normal(triangle, normal):
 
 @cuda.jit(device=True)
 def _cuda_get_triangle(i, vertices, faces, triangle):
-    """Get the ith triangle from vertices and faces arrays.
-
-    Parameters
-    ----------
-    i : int
-    vertices : numba.cuda.cudadrv.devicearray.DeviceNDArray
-    faces : numba.cuda.cudadrv.devicearray.DeviceNDArray
-    triangle : numba.cuda.cudadrv.devicearray.DeviceNDArray
-
-    Returns
-    -------
-    None
-    """
+    """Write the vertices of triangle `i` to `triangle`."""
     for a in range(3):
         for b in range(3):
             triangle[a, b] = vertices[faces[i, a], b]
@@ -150,17 +98,7 @@ def _cuda_random_step(step, seed, walker, t):
 
 @cuda.jit(device=True)
 def _cuda_mat_mul(R, v):
-    """Multiply 1D array v of length 3 by matrix R of size 3 x 3.
-
-    Parameters
-    ----------
-    R : numba.cuda.cudadrv.devicearray.DeviceNDArray
-    v : numba.cuda.cudadrv.devicearray.DeviceNDArray
-
-    Returns
-    -------
-    None
-    """
+    """Replace the vector `v` with `R @ v`."""
     rotated_v = cuda.local.array(3, float64)
     rotated_v[0] = R[0, 0] * v[0] + R[0, 1] * v[1] + R[0, 2] * v[2]
     rotated_v[1] = R[1, 0] * v[0] + R[1, 1] * v[1] + R[1, 2] * v[2]
@@ -171,19 +109,7 @@ def _cuda_mat_mul(R, v):
 
 @cuda.jit(device=True)
 def _cuda_line_circle_intersection(r0, step, radius):
-    """Calculate the distance from r0 to a circle centered at origin along
-    step. r0 must be inside the circle.
-
-    Parameters
-    ----------
-    r0 : numba.cuda.cudadrv.devicearray.DeviceNDArray
-    step : numba.cuda.cudadrv.devicearray.DeviceNDArray
-    radius : float
-
-    Returns
-    -------
-    float
-    """
+    """Return the distance along `step` from `r0` to a circle at the origin."""
     A = step[0] ** 2 + step[1] ** 2
     B = 2 * (r0[0] * step[0] + r0[1] * step[1])
     C = r0[0] ** 2 + r0[1] ** 2 - radius**2
@@ -193,19 +119,7 @@ def _cuda_line_circle_intersection(r0, step, radius):
 
 @cuda.jit(device=True)
 def _cuda_line_sphere_intersection(r0, step, radius):
-    """Calculate the distance from r0 to a sphere centered at origin along
-    step. r0 must be inside the sphere.
-
-    Parameters
-    ----------
-    r0 : numba.cuda.cudadrv.devicearray.DeviceNDArray
-    step : numba.cuda.cudadrv.devicearray.DeviceNDArray
-    radius : float
-
-    Returns
-    -------
-    float
-    """
+    """Return the distance along `step` from `r0` to a sphere at the origin."""
     dp = _cuda_dot_product(step, r0)
     d = -dp + math.sqrt(dp**2 - (_cuda_dot_product(r0, r0) - radius**2))
     return d
@@ -213,19 +127,7 @@ def _cuda_line_sphere_intersection(r0, step, radius):
 
 @cuda.jit(device=True)
 def _cuda_line_ellipsoid_intersection(r0, step, semiaxes):
-    """Calculate the distance from r0 to an axis-aligned ellipsoid centered at
-    origin along step. r0 must be inside the ellipsoid.
-
-    Parameters
-    ----------
-    r0 : numba.cuda.cudadrv.devicearray.DeviceNDArray
-    step : numba.cuda.cudadrv.devicearray.DeviceNDArray
-    semiaxes : numba.cuda.cudadrv.devicearray.DeviceNDArray
-
-    Returns
-    -------
-    float
-    """
+    """Return the distance along `step` from `r0` to an ellipsoid."""
     a = semiaxes[0]
     b = semiaxes[1]
     c = semiaxes[2]
@@ -242,21 +144,7 @@ def _cuda_line_ellipsoid_intersection(r0, step, semiaxes):
 
 @cuda.jit(device=True)
 def _cuda_ray_triangle_intersection_check(triangle, r0, step):
-    """Check if a ray defined by r0 and step intersects with a triangle defined
-    by A, B, and C. The output is the distance in units of step length from r0
-    to intersection if intersection found, nan otherwise. This function is
-    based on the Moller-Trumbore algorithm.
-
-    Parameters
-    ----------
-    triangle : numba.cuda.cudadrv.devicearray.DeviceNDArray
-    r0 : numba.cuda.cudadrv.devicearray.DeviceNDArray
-    step : numba.cuda.cudadrv.devicearray.DeviceNDArray
-
-    Returns
-    -------
-    float or nan
-    """
+    """Return the ray parameter of the intersection with a triangle or nan."""
     A = triangle[0]
     B = triangle[1]
     C = triangle[2]
@@ -286,22 +174,7 @@ def _cuda_ray_triangle_intersection_check(triangle, r0, step):
 
 @cuda.jit(device=True)
 def _cuda_reflection(r0, step, d, normal, epsilon):
-    """Calculate reflection and update r0 and step. Epsilon is the amount by
-    which the new position differs from the reflection point.
-
-    Parameters
-    ----------
-    r0 : numba.cuda.cudadrv.devicearray.DeviceNDArray
-    step : numba.cuda.cudadrv.devicearray.DeviceNDArray
-    d : float
-    normal : numba.cuda.cudadrv.devicearray.DeviceNDArray
-    semiaxes : numba.cuda.cudadrv.devicearray.DeviceNDArray
-    epsilon : float
-
-    Returns
-    -------
-    float
-    """
+    """Reflect `step` on a surface and move `r0` `epsilon` from the surface."""
     intersection = cuda.local.array(3, float64)
     v = cuda.local.array(3, float64)
     for i in range(3):
@@ -321,22 +194,7 @@ def _cuda_reflection(r0, step, d, normal, epsilon):
 
 @cuda.jit(device=True)
 def _cuda_crossing(r0, step, d, normal, epsilon):
-    """Make the random walker pass through the triangle and update r0. Epsilon
-    is the amount by which the new position differs from the surface.
-
-    Parameters
-    ----------
-    r0 : numba.cuda.cudadrv.devicearray.DeviceNDArray
-    step : numba.cuda.cudadrv.devicearray.DeviceNDArray
-    d : float
-    normal : numba.cuda.cudadrv.devicearray.DeviceNDArray
-    semiaxes : numba.cuda.cudadrv.devicearray.DeviceNDArray
-    epsilon : float
-
-    Returns
-    -------
-    None
-    """
+    """Move `r0` through a surface to the distance `epsilon` on the other side."""
     intersection = cuda.local.array(3, float64)
     v = cuda.local.array(3, float64)
     for i in range(3):
@@ -358,7 +216,7 @@ def _set_seed(seed):
 
 @numba.jit(nopython=True)
 def _fill_circle(n, radius):
-    """Sample n random points from a uniform distribution inside a circle."""
+    """Sample `n` positions from a uniform distribution in a circle."""
     i = 0
     filled = False
     points = np.zeros((n, 2))
@@ -374,7 +232,7 @@ def _fill_circle(n, radius):
 
 @numba.jit(nopython=True)
 def _fill_sphere(n, radius):
-    """Sample n random points from a uniform distribution inside a sphere."""
+    """Sample `n` positions from a uniform distribution in a sphere."""
     i = 0
     filled = False
     points = np.zeros((n, 3))
@@ -390,8 +248,7 @@ def _fill_sphere(n, radius):
 
 @numba.jit(nopython=True)
 def _fill_ellipsoid(n, semiaxes):
-    """Sample n random points from a uniform distribution inside an axis
-    aligned ellipsoid with semi-axes a, b, and c."""
+    """Sample `n` positions from a uniform distribution in an ellipsoid."""
     filled = False
     points = np.zeros((n, 3))
     i = 0
@@ -439,9 +296,7 @@ def _cuda_fill_mesh(
     n_sv,
     n_membrane,
 ):
-    """Kernel function for sampling points from a uniform distribution inside or
-    outside the surface of the triangles with an index smaller than
-    `n_membrane`."""
+    """Kernel function for sampling positions inside or outside a mesh."""
 
     thread_id = cuda.grid(1)
     if thread_id >= points.shape[0] or points[thread_id, 0] != math.inf:
@@ -498,21 +353,7 @@ def _cuda_fill_mesh(
 
 
 def _fill_mesh(n_points, substrate, intra, seed, cuda_bs=128):
-    """Sample points from a uniform distribution inside or outside the surface
-    defined by a triangular mesh.
-
-    Parameters
-    ----------
-    n_walkers : np.ndarray
-    substrate : substrates._Substrate
-    intra : bool
-    seed : int
-    cuda_bs : int, optional
-
-    Returns
-    -------
-    points : np.ndarray
-    """
+    """Sample `n_points` positions inside or outside the surface of a mesh."""
     bs = cuda_bs
     gs = int(math.ceil(float(n_points) / bs))
     stream = cuda.stream()
@@ -564,8 +405,7 @@ def _fill_mesh(n_points, substrate, intra, seed, cuda_bs=128):
 
 @cuda.jit(device=True)
 def _ll_subvoxel_overlap(xs, x1, x2):
-    """For an interval [x1, x2], return the index of the lower limit of the
-    overlapping subvoxels whose borders are defined by the elements of xs."""
+    """Return the index of the first subvoxel that overlaps [x1, x2]."""
     xmin = min(x1, x2)
     if xmin <= xs[0]:
         return 0
@@ -583,8 +423,7 @@ def _ll_subvoxel_overlap(xs, x1, x2):
 
 @cuda.jit(device=True)
 def _ul_subvoxel_overlap(xs, x1, x2):
-    """For an interval [x1, x2], return the index of the upper limit of the
-    overlapping subvoxels whose borders are defined by the elements of xs."""
+    """Return the index after the last subvoxel that overlaps [x1, x2]."""
     xmax = max(x1, x2)
     if xmax >= xs[-1]:
         return len(xs) - 1
@@ -602,9 +441,7 @@ def _ul_subvoxel_overlap(xs, x1, x2):
 
 @cuda.jit(device=True)
 def _ll_subvoxel_overlap_periodic(xs, x1, x2):
-    """For an interval [x1, x2], return the index of the lower limit of the
-    overlapping subvoxels whose borders are defined by the elements of xs, and
-    the division continues periodically."""
+    """Return the first subvoxel index for [x1, x2] in a periodic voxel."""
     xmin = min(x1, x2)
     voxel_size = abs(xs[-1] - xs[0])
     n = math.floor(xmin / voxel_size)  # How many voxel widths to shift
@@ -616,9 +453,7 @@ def _ll_subvoxel_overlap_periodic(xs, x1, x2):
 
 @cuda.jit(device=True)
 def _ul_subvoxel_overlap_periodic(xs, x1, x2):
-    """For an interval [x1, x2], return the index of the upper limit of the
-    overlapping subvoxels whose borders are defined by the elements of xs, and
-    the division continues periodically."""
+    """Return the last subvoxel index + 1 for [x1, x2] in a periodic voxel."""
     xmax = max(x1, x2)
     voxel_size = abs(xs[-1] - xs[0])
     n = math.floor(xmax / voxel_size)  # How many voxel widths to shift
@@ -818,8 +653,7 @@ def _cuda_step_mesh(
     perm_prob,
     n_membrane,
 ):
-    """Kernel function for diffusion restricted by a triangular mesh. The
-    triangles with an index of `n_membrane` or more are voxel boundaries."""
+    """Kernel function for a mesh. Triangles from `n_membrane` are boundaries."""
 
     thread_id = cuda.grid(1)
     if thread_id >= positions.shape[0]:
@@ -853,7 +687,7 @@ def _cuda_step_mesh(
         uls[1] = _ul_subvoxel_overlap_periodic(ys, r0[1], r0[1] + step[1] * step_l)
         uls[2] = _ul_subvoxel_overlap_periodic(zs, r0[2], r0[2] + step[2] * step_l)
 
-        # Loop over subvoxels and fnd the closest triangle
+        # Loop over subvoxels and find the closest triangle
         for x in range(lls[0], uls[0]):
             # Check if subvoxel is outside the simulated voxel
             if x < 0 or x > len(xs) - 2:
@@ -925,16 +759,16 @@ def add_noise_to_data(data, sigma, seed=None):
     Parameters
     ----------
     data : numpy.ndarray
-        Array containing the data.
+        Data of any shape.
     sigma : float
-        Standard deviation of noise in each channel.
+        Standard deviation of the noise in the real and the imaginary channel.
     seed : int, optional
-        Seed for pseudorandom number generation. If None, the seed is random.
+        Seed of the random number generator. If None, the seed is random.
 
     Returns
     -------
     noisy_data : numpy.ndarray
-        Noisy data.
+        Data with noise, with the shape of `data`.
     """
     rng = np.random.default_rng(seed)
     noisy_data = np.abs(
@@ -946,7 +780,7 @@ def add_noise_to_data(data, sigma, seed=None):
 
 
 def _write_traj(traj, mode, positions):
-    """Write random walker trajectories to a file."""
+    """Append the positions of the walkers to a trajectory file."""
     with open(traj, mode) as f:
         [f.write(str(i) + " ") for i in positions.ravel()]
         f.write("\n")
@@ -967,55 +801,55 @@ def simulation(
     max_iter=int(1e3),
     epsilon=1e-13,
 ):
-    """Simulate a diffusion-weighted MR experiment and generate signal. For a
-    detailed tutorial, please see
+    """Simulate a diffusion-weighted MR experiment. For a tutorial, see
     https://disimpy.readthedocs.io/en/latest/tutorial.html.
+
+    The walkers start at time point 0 and take one step between two time
+    points. The phase is the trapezoidal sum over the time points.
 
     Parameters
     ----------
     n_walkers : int
-        Number of random walkers.
+        Number of walkers.
     diffusivity : float
-        Diffusivity in SI units (m^2/s).
+        Diffusivity in m^2/s.
     gradient : numpy.ndarray
-        Floating-point array of shape (number of measurements, number of time
-        points, 3). Array elements represent the gradient magnitude at a time
-        point along an axis in SI units (T/m). Time point `i` is at time
-        `i * dt`. The walkers take one step between two time points.
+        Gradient array with shape (n_measurements, n_t, 3) in T/m. Time point
+        `i` is at time `i * dt`.
     dt : float
-        Duration of a time step in the gradient array in SI units (s).
+        Duration of a time step in s.
     substrate : disimpy.substrates._Substrate
-        Substrate object containing information about the simulated
-        microstructure.
+        Substrate object.
     seed : int, optional
-        Seed for pseudorandom number generation, from 0 to 2**32 - 1. If None,
-        the seed is random.
+        Seed of the random number generator, from 0 to 2**32 - 1. If None, the
+        seed is random.
     traj : str or os.PathLike, optional
-        Path of a file in which to save the simulated random walker
-        trajectories. The file can become very large! Every line represents a
-        time point. Every line contains the positions as follows: walker_1_x
-        walker_1_y walker_1_z walker_2_x walker_2_y walker_2_z…
+        Path of a text file for the trajectories. Each line contains the
+        positions of all walkers at one time point in m, in the order x_1, y_1,
+        z_1, x_2, y_2, z_2, and so on. The file can be very large.
     final_pos : bool, optional
-        If True, the signal and the final positions of the random walkers are
-        returned as a tuple.
+        If True, also return the positions at the last time point.
     all_signals : bool, optional
-        If True, the signal from each random walker is returned instead of the
-        total signal.
+        If True, return the signal of each walker instead of the sum.
     quiet : bool, optional
-        If True, updates on the progress of the simulation are not printed.
+        If True, the function does not print its progress.
     cuda_bs : int, optional
-        The size of the one-dimensional CUDA thread block.
+        Number of threads in a CUDA block, from 1 to 1024.
     max_iter : int, optional
-        The maximum number of iterations allowed in the algorithm that checks
-        if a random walker collides with a surface during a time step.
+        Maximum number of collisions of a walker in one time step.
     epsilon : float, optional
-        The amount by which a random walker is moved away from the surface
-        after a collision to avoid placing it in the surface.
+        Distance in m from the surface at which a walker is put after a
+        collision.
 
     Returns
     -------
-    signal : numpy.ndarray
-        Simulated signals.
+    signals : numpy.ndarray
+        Signals with shape (n_measurements,), or with shape
+        (n_measurements, n_walkers) if `all_signals` is True. The signal of a
+        walker is 1 at b = 0.
+    positions : numpy.ndarray
+        Positions at the last time point with shape (n_walkers, 3) in m. Only
+        if `final_pos` is True.
     """
 
     if not cuda.is_available():
@@ -1076,7 +910,7 @@ def simulation(
     step_l = np.sqrt(6 * diffusivity * dt)
 
     if not quiet:
-        print(f"Number of random walkers = {n_walkers}")
+        print(f"Number of walkers = {n_walkers}")
         print(f"Number of steps = {gradient.shape[1] - 1}")
         print(f"Step length = {step_l} m")
         print(f"Step duration = {dt} s")

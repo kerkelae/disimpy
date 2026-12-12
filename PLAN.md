@@ -255,7 +255,7 @@ Each fix has a test that fails before the fix.
     b = gamma^2 G^2 delta^2 (DELTA - delta/3): error 4e-6 with 1000 time
     points (before: 8e-3) and 9e-4 with 57 (before: 0.12). Before, a zero
     b-vector for b = 0 gave NaN (now zero). New tests fail before the change.
-- [ ] Consistency sweep. Known items on `main`:
+- [x] Consistency sweep. Known items on `main`:
   - Terms: walker, random walker, spin, and point; triangle and face;
     semiaxes and semi-axes; time point and time step.
   - Spelling: centre and center, colour and color, normalize, visualize.
@@ -279,6 +279,12 @@ Each fix has a test that fails before the fix.
     statements; `int64` indices; `_cuda_normalise_vector`. The test data
     names use underscores since #44. The CPU dot and cross products stay
     until the mesh subdivision rewrite in Phase 4.
+  - Evidence (docs): private functions have one-line summaries. Public
+    functions have numpydoc sections with the types, shapes, and units, and
+    no `Returns None`. All underlines have the length of their heading.
+    Terms and spelling follow `AGENTS.md`. `phases` has the shape
+    `(n_measurements, n_walkers)`, as the signals of all walkers. The
+    notebook texts change in Phase 5, when the notebooks run again.
   - Files: hyphens and underscores in test data names.
 
 Gate: all tests pass on the GPU, and CI passes.

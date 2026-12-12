@@ -99,12 +99,9 @@ def show_traj(traj_file):
     Parameters
     ----------
     traj_file : str or os.PathLike
-        Path of a trajectory file of `disimpy.simulations.simulation`.
+        Path of a `.npy` trajectory file of `disimpy.simulations.simulation`.
     """
-    trajectories = np.loadtxt(traj_file)
-    trajectories = trajectories.reshape(
-        (trajectories.shape[0], int(trajectories.shape[1] / 3), 3)
-    )
+    trajectories = np.load(traj_file)
     import matplotlib.pyplot as plt
 
     fig = plt.figure()

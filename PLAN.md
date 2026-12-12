@@ -315,7 +315,15 @@ check.
   to large meshes.
 - [ ] Precompute the triangle data that the collision test uses.
 - [ ] Sample the initial positions on the GPU.
-- [ ] Write the trajectories in chunks to the `.npy` file.
+- [x] Write the trajectories in chunks to the `.npy` file.
+  - Evidence: the kernel writes the positions to a GPU buffer of at most
+    256 MiB, and the host copies the buffer to a `.npy` file that
+    `open_memmap` opens. Launches with a trajectory file now also do many
+    time steps. The trajectories are bit-identical to the old text files,
+    and the signals do not change. Sphere, 1000 walkers and 1000 time points:
+    1.67 s before, 0.03 s after. 10^5 walkers and 100 time points: 15.4 s
+    before, 0.17 s after. The files are 2.9 times smaller. `show_traj` and
+    the tutorial use the `.npy` file. New test.
 - [x] Remove the host transfers that are not necessary.
   - Evidence: the kernel calculates the phases at time point 0, so the host
     does not calculate or upload the initial phases. A GPU kernel calculates

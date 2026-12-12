@@ -636,6 +636,31 @@ def test_iteration_limit():
     npt.assert_allclose(signal_sums, np.nansum(signals, axis=1), rtol=1e-12)
 
 
+def test_trajectories(tmp_path):
+    # The trajectory file does not change the results
+    gradient, dt = example_gradient()
+    args = dict(
+        n_walkers=int(1e4),
+        diffusivity=2e-9,
+        gradient=gradient,
+        dt=dt,
+        substrate=substrates.sphere(5e-6),
+        final_pos=True,
+        quiet=True,
+        seed=SEED,
+    )
+    signals, positions = simulations.simulation(**args)
+    traj_signals, traj_positions = simulations.simulation(
+        **args, traj=tmp_path / "traj.npy"
+    )
+    trajectories = np.load(tmp_path / "traj.npy")
+    npt.assert_equal(trajectories.shape, (gradient.shape[1], int(1e4), 3))
+    npt.assert_equal(traj_signals, signals)
+    npt.assert_equal(traj_positions, positions)
+    npt.assert_equal(trajectories[-1], positions)
+    npt.assert_equal(np.all(np.linalg.norm(trajectories, axis=2) < 5e-6), True)
+
+
 def test_seed():
     gradient, dt = example_gradient()
     substrate = substrates.free()
@@ -755,13 +780,12 @@ def test_free_diffusion(tmp_path):
     n_t = int(1e2)
     gradient, dt = example_gradient()
     gradient, dt = gradients.interpolate_gradient(gradient, dt, n_t)
-    traj_file = str(tmp_path / "traj.txt")
+    traj_file = str(tmp_path / "traj.npy")
     signals = simulations.simulation(
         n_s, diffusivity, gradient, dt, substrate, traj=traj_file, seed=SEED
     )
-    trajectories = np.loadtxt(traj_file)
-    npt.assert_equal(trajectories.shape, (n_t, n_s * 3))
-    trajectories = trajectories.reshape((n_t, n_s, 3))
+    trajectories = np.load(traj_file)
+    npt.assert_equal(trajectories.shape, (n_t, n_s, 3))
     npt.assert_equal(np.prod(trajectories[0, :, :] == 0), 1)
     npt.assert_almost_equal(np.mean(trajectories[-1], axis=0), 0, 5)
 
@@ -774,7 +798,7 @@ def test_cylinder_diffusion(tmp_path):
     diffusivity = 2e-9
     gradient, dt = example_gradient()
     gradient, dt = gradients.interpolate_gradient(gradient, dt, n_t)
-    traj_file = str(tmp_path / "traj.txt")
+    traj_file = str(tmp_path / "traj.npy")
     for radius in [1e-6, 5e-6, 1e-3]:
         substrate = substrates.cylinder(
             radius=radius, orientation=np.array([1.0, 0, 0])
@@ -782,7 +806,7 @@ def test_cylinder_diffusion(tmp_path):
         signals = simulations.simulation(
             n_s, diffusivity, gradient, dt, substrate, traj=traj_file, seed=SEED
         )
-        trajectories = np.loadtxt(traj_file).reshape((n_t, n_s, 3))
+        trajectories = np.load(traj_file)
         max_pos = np.max(np.linalg.norm(trajectories[..., 1::], axis=2))
         npt.assert_equal(max_pos < radius, True)
         npt.assert_almost_equal(max_pos, radius)
@@ -865,13 +889,13 @@ def test_sphere_diffusion(tmp_path):
     diffusivity = 2e-9
     gradient, dt = example_gradient()
     gradient, dt = gradients.interpolate_gradient(gradient, dt, n_t)
-    traj_file = str(tmp_path / "traj.txt")
+    traj_file = str(tmp_path / "traj.npy")
     radius = 5e-6
     substrate = substrates.sphere(radius)
     signals = simulations.simulation(
         n_s, diffusivity, gradient, dt, substrate, traj=traj_file, seed=SEED
     )
-    trajectories = np.loadtxt(traj_file).reshape((n_t, n_s, 3))
+    trajectories = np.load(traj_file)
     max_pos = np.max(np.linalg.norm(trajectories, axis=2))
     npt.assert_equal(max_pos < radius, True)
     npt.assert_almost_equal(max_pos, radius)
@@ -927,14 +951,14 @@ def test_ellipsoid_diffusion(tmp_path):
     diffusivity = 2e-9
     gradient, dt = example_gradient()
     gradient, dt = gradients.interpolate_gradient(gradient, dt, n_t)
-    traj_file = str(tmp_path / "traj.txt")
+    traj_file = str(tmp_path / "traj.npy")
     radius = 5e-6
     semiaxes = np.ones(3) * radius
     substrate = substrates.ellipsoid(semiaxes)
     signals = simulations.simulation(
         n_s, diffusivity, gradient, dt, substrate, traj=traj_file, seed=SEED
     )
-    trajectories = np.loadtxt(traj_file).reshape((n_t, n_s, 3))
+    trajectories = np.load(traj_file)
     max_pos = np.max(np.linalg.norm(trajectories, axis=2))
     npt.assert_equal(max_pos < radius, True)
     npt.assert_almost_equal(max_pos, radius)

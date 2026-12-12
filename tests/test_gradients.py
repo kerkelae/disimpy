@@ -61,7 +61,10 @@ def test_set_b():
     bs = np.arange(5) * 1e10
     scaled_g = gradients.set_b(gradient, dt, bs)
     npt.assert_equal(np.isclose(gradients.calc_b(scaled_g, dt), bs), True)
-    npt.assert_raises(Exception, gradients.set_b, gradient=scaled_g, dt=dt, b=1e9)
+    npt.assert_raises(ValueError, gradients.set_b, gradient=scaled_g, dt=dt, b=1e9)
+    npt.assert_raises(ValueError, gradients.set_b, gradient=gradient, dt=dt, b=-1)
+    npt.assert_raises(ValueError, gradients.set_b, gradient=gradient, dt=-dt, b=1)
+    npt.assert_raises(TypeError, gradients.set_b, gradient="g", dt=dt, b=1)
     return
 
 

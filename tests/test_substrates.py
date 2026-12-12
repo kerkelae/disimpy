@@ -21,247 +21,111 @@ def test_free():
 
 
 def test_sphere():
-    npt.assert_raises(ValueError, substrates.sphere, radius="r")
-    npt.assert_raises(ValueError, substrates.sphere, radius=-5e-6)
-    radius = 5e-6
-    substrate = substrates.sphere(radius)
-    npt.assert_equal(isinstance(substrate, substrates._Substrate), True)
-    npt.assert_equal(substrate.radius, radius)
-    npt.assert_equal(substrate.type, "sphere")
-    return
+    for radius, error in [("r", TypeError), (True, TypeError), (-5e-6, ValueError)]:
+        npt.assert_raises(error, substrates.sphere, radius=radius)
+    for radius in [5e-6, 5, np.float32(5e-6)]:
+        substrate = substrates.sphere(radius)
+        npt.assert_equal(substrate.type, "sphere")
+        npt.assert_equal(substrate.radius, float(radius))
+        npt.assert_equal(type(substrate.radius), float)
 
 
 def test_cylinder():
     orientation = np.array([1.0, 2, 0])
-    npt.assert_raises(
-        ValueError, substrates.cylinder, radius="r", orientation=orientation
-    )
-    npt.assert_raises(
-        ValueError, substrates.cylinder, radius=-5e-6, orientation=orientation
-    )
-    radius = 5e-6
-    npt.assert_raises(ValueError, substrates.cylinder, radius=radius, orientation="o")
-    npt.assert_raises(
-        ValueError, substrates.cylinder, radius=radius, orientation=np.arange(4)
-    )
-    npt.assert_raises(
-        ValueError,
-        substrates.cylinder,
-        radius=radius,
-        orientation=orientation.astype(int),
-    )
-    substrate = substrates.cylinder(radius, orientation)
-    npt.assert_equal(isinstance(substrate, substrates._Substrate), True)
-    npt.assert_equal(substrate.radius, radius)
-    npt.assert_equal(substrate.orientation, orientation / np.linalg.norm(orientation))
-    npt.assert_equal(substrate.type, "cylinder")
-    return
+    for kwargs, error in [
+        (dict(radius="r"), TypeError),
+        (dict(radius=-5e-6), ValueError),
+        (dict(orientation="o"), TypeError),
+        (dict(orientation=np.arange(4)), ValueError),
+        (dict(orientation=np.zeros(3)), ValueError),
+        (dict(orientation=np.array([np.nan, 0, 1])), ValueError),
+    ]:
+        npt.assert_raises(
+            error,
+            substrates.cylinder,
+            **(dict(radius=5e-6, orientation=orientation) | kwargs),
+        )
+    for o in [orientation, orientation.astype(int), [1, 2, 0]]:
+        substrate = substrates.cylinder(5e-6, o)
+        npt.assert_equal(substrate.type, "cylinder")
+        npt.assert_equal(substrate.radius, 5e-6)
+        npt.assert_equal(
+            substrate.orientation, orientation / np.linalg.norm(orientation)
+        )
 
 
 def test_ellipsoid():
-    npt.assert_raises(ValueError, substrates.ellipsoid, semiaxes="s")
-    npt.assert_raises(ValueError, substrates.ellipsoid, semiaxes=np.arange(4))
-    npt.assert_raises(
-        ValueError, substrates.ellipsoid, semiaxes=np.arange(3).astype(int)
-    )
     semiaxes = np.array([5e-6, 1e-6, 10e-6])
-    npt.assert_raises(ValueError, substrates.ellipsoid, semiaxes=semiaxes, R="R")
-    npt.assert_raises(ValueError, substrates.ellipsoid, semiaxes=semiaxes, R=np.eye(4))
-    npt.assert_raises(
-        ValueError, substrates.ellipsoid, semiaxes=semiaxes, R=np.eye(3).astype(int)
-    )
-    npt.assert_raises(
-        ValueError, substrates.ellipsoid, semiaxes=semiaxes, R=np.zeros((3, 3))
-    )
+    for kwargs, error in [
+        (dict(semiaxes="s"), TypeError),
+        (dict(semiaxes=np.arange(4)), ValueError),
+        (dict(semiaxes=np.arange(3)), ValueError),
+        (dict(R="R"), TypeError),
+        (dict(R=np.eye(4)), ValueError),
+        (dict(R=np.zeros((3, 3))), ValueError),
+        (dict(R=-np.eye(3)), ValueError),
+    ]:
+        npt.assert_raises(
+            error, substrates.ellipsoid, **(dict(semiaxes=semiaxes) | kwargs)
+        )
     substrate = substrates.ellipsoid(semiaxes)
-    npt.assert_equal(isinstance(substrate, substrates._Substrate), True)
+    npt.assert_equal(substrate.type, "ellipsoid")
     npt.assert_equal(substrate.semiaxes, semiaxes)
     npt.assert_equal(substrate.R, np.eye(3))
-    npt.assert_equal(substrate.type, "ellipsoid")
-    R = np.array([[0, -1, 0], [1, 0, 0], [0, 0, 1]]).astype(float)
-    substrate = substrates.ellipsoid(semiaxes, R)
-    npt.assert_equal(isinstance(substrate, substrates._Substrate), True)
-    npt.assert_equal(substrate.semiaxes, semiaxes)
-    npt.assert_equal(substrate.R, R)
-    npt.assert_equal(substrate.type, "ellipsoid")
-    return
+    R = np.array([[0, -1, 0], [1, 0, 0], [0, 0, 1]])
+    substrate = substrates.ellipsoid([5, 1, 10], R)
+    npt.assert_equal(substrate.semiaxes, np.array([5.0, 1, 10]))
+    npt.assert_equal(substrate.R, R.astype(float))
 
 
 def test_mesh():
-    mesh_path = DATA / "sphere_mesh.npz"
-    example_mesh = np.load(mesh_path)
+    example_mesh = np.load(DATA / "sphere_mesh.npz")
     faces = example_mesh["faces"]
     vertices = example_mesh["vertices"]
-    npt.assert_raises(
-        ValueError, substrates.mesh, vertices="v", faces=faces, periodic=True
-    )
-    npt.assert_raises(
-        ValueError, substrates.mesh, vertices=np.zeros(2), faces=faces, periodic=True
-    )
-    npt.assert_raises(
-        ValueError,
-        substrates.mesh,
-        vertices=np.zeros((1, 4)),
-        faces=faces,
-        periodic=True,
-    )
-    npt.assert_raises(
-        ValueError,
-        substrates.mesh,
-        vertices=vertices.astype(int),
-        faces=faces,
-        periodic=True,
-    )
-    npt.assert_raises(
-        ValueError,
-        substrates.mesh,
-        vertices=vertices,
-        faces="f",
-        periodic=True,
-    )
-    npt.assert_raises(
-        ValueError,
-        substrates.mesh,
-        vertices=vertices,
-        faces=np.zeros(2).astype(int),
-        periodic=True,
-    )
-    npt.assert_raises(
-        ValueError,
-        substrates.mesh,
-        vertices=vertices,
-        faces=np.zeros((1, 4)).astype(int),
-        periodic=True,
-    )
-    npt.assert_raises(
-        ValueError,
-        substrates.mesh,
-        vertices=vertices,
-        faces=faces.astype(float),
-        periodic=True,
-    )
-    npt.assert_raises(
-        ValueError,
-        substrates.mesh,
-        vertices=vertices,
-        faces=faces,
-        periodic=1,
-    )
-    npt.assert_raises(
-        ValueError,
-        substrates.mesh,
-        vertices=vertices,
-        faces=faces,
-        periodic=True,
-        padding="p",
-    )
-    npt.assert_raises(
-        ValueError,
-        substrates.mesh,
-        vertices=vertices,
-        faces=faces,
-        periodic=True,
-        padding=np.zeros(2),
-    )
-    npt.assert_raises(
-        ValueError,
-        substrates.mesh,
-        vertices=vertices,
-        faces=faces,
-        periodic=True,
-        padding=np.ones(3).astype(int),
-    )
-    npt.assert_raises(
-        ValueError,
-        substrates.mesh,
-        vertices=vertices,
-        faces=faces,
-        periodic=True,
-        init_pos=np.zeros(1),
-    )
-    npt.assert_raises(
-        ValueError,
-        substrates.mesh,
-        vertices=vertices,
-        faces=faces,
-        periodic=True,
-        init_pos=np.zeros((1, 4)),
-    )
-    npt.assert_raises(
-        ValueError,
-        substrates.mesh,
-        vertices=vertices,
-        faces=faces,
-        periodic=True,
-        init_pos=np.zeros((1, 3)).astype(int),
-    )
-    npt.assert_raises(
-        ValueError,
-        substrates.mesh,
-        vertices=vertices,
-        faces=faces,
-        periodic=True,
-        init_pos="s",
-    )
-    npt.assert_raises(
-        ValueError,
-        substrates.mesh,
-        vertices=vertices,
-        faces=faces,
-        periodic=True,
-        n_sv="n",
-    )
-    npt.assert_raises(
-        ValueError,
-        substrates.mesh,
-        vertices=vertices,
-        faces=faces,
-        periodic=True,
-        n_sv=np.zeros((3, 3)),
-    )
-    npt.assert_raises(
-        ValueError,
-        substrates.mesh,
-        vertices=vertices,
-        faces=faces,
-        periodic=True,
-        n_sv=np.zeros(3).astype(float),
-    )
-    npt.assert_raises(
-        ValueError,
-        substrates.mesh,
-        vertices=vertices,
-        faces=faces,
-        periodic=True,
-        perm_prob=-5.3,
-    )
-    npt.assert_raises(
-        ValueError,
-        substrates.mesh,
-        vertices=vertices,
-        faces=faces,
-        periodic=True,
-        perm_prob="t",
-    )
-    npt.assert_raises(
-        ValueError,
-        substrates.mesh,
-        vertices=vertices,
-        faces=faces,
-        periodic=True,
-        perm_prob=1,
-    )
-    npt.assert_raises(
-        ValueError,
-        substrates.mesh,
-        vertices=vertices,
-        faces=faces,
-        periodic=True,
-        perm_prob=1.00002,
-    )
-    substrate = substrates.mesh(vertices, faces, True)
-    npt.assert_equal(substrate.type, "mesh")
-    return
+    for kwargs, error in [
+        (dict(vertices="v"), TypeError),
+        (dict(vertices=np.zeros(2)), ValueError),
+        (dict(vertices=np.zeros((1, 4))), ValueError),
+        (dict(faces="f"), TypeError),
+        (dict(faces=faces.astype(float)), TypeError),
+        (dict(faces=np.zeros((1, 4), dtype=int)), ValueError),
+        (dict(faces=np.zeros((0, 3), dtype=int)), ValueError),
+        (dict(faces=faces + len(vertices)), ValueError),
+        (dict(periodic=1), TypeError),
+        (dict(padding="p"), TypeError),
+        (dict(padding=np.zeros(2)), ValueError),
+        (dict(padding=-np.ones(3)), ValueError),
+        (dict(init_pos=np.zeros(1)), ValueError),
+        (dict(init_pos=np.zeros((1, 4))), ValueError),
+        (dict(init_pos="s"), ValueError),
+        (dict(init_pos=None), TypeError),
+        (dict(n_sv="n"), TypeError),
+        (dict(n_sv=np.zeros((3, 3), dtype=int)), ValueError),
+        (dict(n_sv=np.ones(3)), TypeError),
+        (dict(n_sv=np.zeros(3, dtype=int)), ValueError),
+        (dict(perm_prob="t"), TypeError),
+        (dict(perm_prob=-5.3), ValueError),
+        (dict(perm_prob=1.00002), ValueError),
+    ]:
+        npt.assert_raises(
+            error,
+            substrates.mesh,
+            **(
+                dict(vertices=vertices, faces=faces, periodic=True, quiet=True) | kwargs
+            ),
+        )
+    for kwargs in [
+        dict(),
+        dict(vertices=vertices.astype(np.float32), faces=faces.astype(np.int32)),
+        dict(padding=[1e-6, 0, 0], n_sv=[5, 5, 5], perm_prob=1),
+        dict(init_pos=np.zeros((10, 3), dtype=int)),
+    ]:
+        substrate = substrates.mesh(
+            **(dict(vertices=vertices, faces=faces, periodic=True, quiet=True) | kwargs)
+        )
+        npt.assert_equal(substrate.type, "mesh")
+        npt.assert_equal(substrate.vertices.dtype, np.float64)
+        npt.assert_equal(substrate.faces.dtype, np.int64)
 
 
 def test__cross_product():

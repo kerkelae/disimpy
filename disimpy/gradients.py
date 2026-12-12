@@ -32,6 +32,13 @@ def interpolate_gradient(gradient, dt, n_t):
     dt : float
         Duration of a time step in the interpolated gradient array.
     """
+    gradient = utils._array("gradient", gradient, ("n_measurements", "n_t", 3))
+    dt = utils._real("dt", dt)
+    if dt <= 0:
+        raise ValueError("`dt` must be positive.")
+    n_t = utils._integer("n_t", n_t)
+    if n_t < 2:
+        raise ValueError("`n_t` must be at least 2.")
     T = dt * (gradient.shape[1] - 1)
     dt = T / (n_t - 1)
     interp_g = np.zeros((gradient.shape[0], n_t, 3))
@@ -60,6 +67,10 @@ def calc_q(gradient, dt):
     q : numpy.ndarray
         q-vector array.
     """
+    gradient = utils._array("gradient", gradient, ("n_measurements", "n_t", 3))
+    dt = utils._real("dt", dt)
+    if dt <= 0:
+        raise ValueError("`dt` must be positive.")
     q = GAMMA * np.concatenate(
         (
             np.zeros((gradient.shape[0], 1, 3)),
@@ -107,10 +118,17 @@ def set_b(gradient, dt, b):
     scaled_g : numpy.ndarray
         Scaled gradient array.
     """
-    b = np.asarray(b)
-    if np.any(np.isclose(calc_b(gradient, dt), 0)):
-        raise Exception("b-value can not be changed for measurements with b = 0")
-    ratio = b / calc_b(gradient, dt)
+    gradient = utils._array("gradient", gradient, ("n_measurements", "n_t", 3))
+    dt = utils._real("dt", dt)
+    if dt <= 0:
+        raise ValueError("`dt` must be positive.")
+    b = utils._array("b", np.broadcast_to(b, gradient.shape[:1]), ("n_measurements",))
+    if np.any(b < 0):
+        raise ValueError("`b` must not be negative.")
+    b_0 = calc_b(gradient, dt)
+    if np.any(np.isclose(b_0, 0)):
+        raise ValueError("`gradient` must not contain measurements with b = 0.")
+    ratio = b / b_0
     scaled_g = gradient * np.sqrt(ratio)[:, np.newaxis, np.newaxis]
     return scaled_g
 
@@ -131,12 +149,12 @@ def rotate_gradient(gradient, Rs):
     g : numpy.ndarray
         Rotated gradient array.
     """
+    gradient = utils._array("gradient", gradient, ("n_measurements", "n_t", 3))
+    Rs = utils._array("Rs", Rs, (len(gradient), 3, 3))
+    for i, R in enumerate(Rs):
+        utils._rotation(f"Rs[{i}]", R)
     g = np.zeros(gradient.shape)
     for i, R in enumerate(Rs):
-        if not np.isclose(np.linalg.det(R), 1) or not np.all(
-            np.isclose(R.T, np.linalg.inv(R))
-        ):
-            raise ValueError(f"Rs[{i}] ({R}) is not a valid rotation matrix")
         g[i, :, :] = np.matmul(R, gradient[i, :, :].T).T
     return g
 
@@ -199,16 +217,13 @@ def load_camino_scheme_file(path):
     """
     with open(path) as file:
         if file.readline().strip() != "VERSION: GRADIENT_WAVEFORM":
-            raise Exception(
-                "The scheme file does not start with 'VERSION: GRADIENT_WAVEFORM'"
+            raise ValueError(
+                "The scheme file must start with 'VERSION: GRADIENT_WAVEFORM'."
             )
     scheme = np.loadtxt(path, skiprows=1)
     dts = scheme[:, 1]
     if len(set(dts)) != 1:
-        raise Exception(
-            "Not all rows of the scheme file have the same time step duration. "
-            "Disimpy does not support scheme files with multiple time step durations."
-        )
+        raise ValueError("All rows of the scheme file must have the same `dt`.")
     dt = dts[0]
     gradient = scheme[:, 2::].reshape(len(scheme), -1, 3)
     return gradient, dt

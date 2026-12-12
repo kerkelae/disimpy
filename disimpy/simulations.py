@@ -1,6 +1,7 @@
 """This module contains code for running diffusion-weighted MR simulations."""
 
 import math
+import os
 import sys
 import warnings
 
@@ -1035,7 +1036,7 @@ def simulation(
     seed : int, optional
         Seed for pseudorandom number generation, from 0 to 2**32 - 1. If None,
         the seed is random.
-    traj : str, optional
+    traj : str or os.PathLike, optional
         Path of a file in which to save the simulated random walker
         trajectories. The file can become very large! Every line represents a
         time point. Every line contains the positions as follows: walker_1_x
@@ -1069,36 +1070,41 @@ def simulation(
             "https://disimpy.readthedocs.io/en/latest/installation.html."
         )
 
-    # Validate input
-    if not isinstance(n_walkers, int) or n_walkers <= 0:
-        raise ValueError(f"Incorrect value ({n_walkers}) for n_walkers")
-    if not isinstance(diffusivity, float) or diffusivity <= 0:
-        raise ValueError(f"Incorrect value ({diffusivity}) for diffusivity")
-    if (
-        not isinstance(gradient, np.ndarray)
-        or gradient.ndim != 3
-        or gradient.shape[1] < 2
-        or gradient.shape[2] != 3
-        or not np.issubdtype(gradient.dtype, np.floating)
-    ):
-        raise ValueError(f"Incorrect value ({gradient}) for gradient")
-    if not isinstance(dt, float) or dt <= 0:
-        raise ValueError(f"Incorrect value ({dt}) for dt")
+    n_walkers = utils._integer("n_walkers", n_walkers)
+    if n_walkers < 1:
+        raise ValueError("`n_walkers` must be positive.")
+    diffusivity = utils._real("diffusivity", diffusivity)
+    if diffusivity <= 0:
+        raise ValueError("`diffusivity` must be positive.")
+    gradient = utils._array("gradient", gradient, ("n_measurements", "n_t", 3))
+    if gradient.shape[0] < 1 or gradient.shape[1] < 2:
+        raise ValueError(
+            "`gradient` must have at least one measurement and two time points."
+        )
+    dt = utils._real("dt", dt)
+    if dt <= 0:
+        raise ValueError("`dt` must be positive.")
     if not isinstance(substrate, substrates._Substrate):
-        raise ValueError(f"Incorrect value ({substrate}) for substrate")
+        raise TypeError("`substrate` must be a substrate object.")
     if seed is None:
         seed = int(np.random.default_rng().integers(2**32))
-    if not isinstance(seed, int) or seed < 0 or seed >= 2**32:
-        raise ValueError(f"Incorrect value ({seed}) for seed")
-    if traj:
-        if not isinstance(traj, str):
-            raise ValueError(f"Incorrect value ({traj}) for traj")
-    if not isinstance(quiet, bool):
-        raise ValueError(f"Incorrect value ({quiet}) for quiet")
-    if not isinstance(cuda_bs, int) or cuda_bs <= 0:
-        raise ValueError(f"Incorrect value ({cuda_bs}) for cuda_bs")
-    if not isinstance(max_iter, int) or max_iter < 1:
-        raise ValueError(f"Incorrect value ({max_iter}) for max_iter")
+    seed = utils._integer("seed", seed)
+    if not 0 <= seed < 2**32:
+        raise ValueError("`seed` must be from 0 to 2**32 - 1.")
+    if traj is not None:
+        traj = os.fspath(traj)
+    final_pos = utils._bool("final_pos", final_pos)
+    all_signals = utils._bool("all_signals", all_signals)
+    quiet = utils._bool("quiet", quiet)
+    cuda_bs = utils._integer("cuda_bs", cuda_bs)
+    if not 1 <= cuda_bs <= 1024:
+        raise ValueError("`cuda_bs` must be from 1 to 1024.")
+    max_iter = utils._integer("max_iter", max_iter)
+    if max_iter < 1:
+        raise ValueError("`max_iter` must be positive.")
+    epsilon = utils._real("epsilon", epsilon)
+    if epsilon <= 0:
+        raise ValueError("`epsilon` must be positive.")
 
     if not quiet:
         print("Starting simulation")
@@ -1162,9 +1168,9 @@ def simulation(
 
     elif substrate.type == "mesh":
         if isinstance(substrate.init_pos, np.ndarray):
-            if n_walkers != substrate.init_pos.shape[0]:
+            if n_walkers != len(substrate.init_pos):
                 raise ValueError(
-                    "n_walkers must be equal to the number of initial positions"
+                    "`n_walkers` must be equal to the number of initial positions."
                 )
             positions = substrate.init_pos
         else:
@@ -1201,14 +1207,13 @@ def simulation(
         )
 
     else:
-        raise ValueError(f"Incorrect value ({substrate}) for substrate")
+        raise ValueError(f"`substrate` has an unknown type ({substrate.type}).")
 
     # Run the simulation
     positions = np.ascontiguousarray(positions, dtype=np.float64)
     if traj:
         _write_traj(traj, "w", positions)
     d_positions = cuda.to_device(positions, stream=stream)
-    gradient = np.ascontiguousarray(gradient, dtype=np.float64)
     d_gradient = cuda.to_device(gradient, stream=stream)
     phases = 0.5 * GAMMA * dt * gradient[:, 0, :] @ positions.T
     d_phases = cuda.to_device(phases, stream=stream)

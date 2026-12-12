@@ -624,8 +624,8 @@ def test_seed():
         for _ in range(2)
     ]
     npt.assert_equal(signals[0], signals[1])
-    for seed in [-1, 2**32, 1.0]:
-        with npt.assert_raises(ValueError):
+    for seed, error in [(-1, ValueError), (2**32, ValueError), (1.0, TypeError)]:
+        with npt.assert_raises(error):
             simulations.simulation(
                 int(1e3), 2e-9, gradient, dt, substrate, seed=seed, quiet=True
             )
@@ -661,6 +661,49 @@ def test_no_warnings():
             simulations.simulation(
                 100, 2e-9, gradient, dt, substrate, seed=SEED, quiet=True
             )
+
+
+def test_simulation_validation():
+    gradient, dt = example_gradient()
+    args = dict(
+        n_walkers=10,
+        diffusivity=2e-9,
+        gradient=gradient,
+        dt=dt,
+        substrate=substrates.free(),
+        seed=SEED,
+        quiet=True,
+    )
+    for kwargs, error in [
+        (dict(n_walkers=1.0), TypeError),
+        (dict(n_walkers=0), ValueError),
+        (dict(diffusivity="d"), TypeError),
+        (dict(diffusivity=-1.0), ValueError),
+        (dict(diffusivity=np.inf), ValueError),
+        (dict(gradient="g"), TypeError),
+        (dict(gradient=gradient.astype(complex)), TypeError),
+        (dict(gradient=gradient[0]), ValueError),
+        (dict(gradient=gradient[:, :1]), ValueError),
+        (dict(gradient=gradient * np.nan), ValueError),
+        (dict(dt=0), ValueError),
+        (dict(substrate="s"), TypeError),
+        (dict(seed="s"), TypeError),
+        (dict(traj=1), TypeError),
+        (dict(final_pos=1), TypeError),
+        (dict(all_signals=None), TypeError),
+        (dict(quiet=0), TypeError),
+        (dict(cuda_bs=2048), ValueError),
+        (dict(max_iter=0), ValueError),
+        (dict(epsilon=0), ValueError),
+    ]:
+        npt.assert_raises(error, simulations.simulation, **(args | kwargs))
+    signals = simulations.simulation(**args)
+    for kwargs in [
+        dict(n_walkers=np.int64(10), diffusivity=2e-9),
+        dict(diffusivity=np.float32(2e-9)),
+        dict(gradient=gradient.tolist(), dt=dt),
+    ]:
+        npt.assert_almost_equal(simulations.simulation(**(args | kwargs)), signals)
 
 
 def test_free_diffusion(tmp_path):

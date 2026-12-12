@@ -7,6 +7,8 @@ microstructure.
 import numba
 import numpy as np
 
+from . import utils
+
 
 class _Substrate:
     """Class for storing information about the simulated microstructure."""
@@ -67,8 +69,9 @@ def sphere(radius):
     -------
     substrate : disimpy.substrates._Substrate
     """
-    if not isinstance(radius, float) or radius <= 0:
-        raise ValueError(f"Incorrect value ({radius}) for radius")
+    radius = utils._real("radius", radius)
+    if radius <= 0:
+        raise ValueError("`radius` must be positive.")
     substrate = _Substrate("sphere", radius=radius)
     return substrate
 
@@ -90,14 +93,12 @@ def cylinder(radius, orientation):
     substrate : disimpy.substrates._Substrate
         Substrate object.
     """
-    if not isinstance(radius, float) or radius <= 0:
-        raise ValueError(f"Incorrect value ({radius}) for radius")
-    if (
-        not isinstance(orientation, np.ndarray)
-        or orientation.shape != (3,)
-        or not np.issubdtype(orientation.dtype, np.floating)
-    ):
-        raise ValueError(f"Incorrect value ({orientation}) for orientation")
+    radius = utils._real("radius", radius)
+    if radius <= 0:
+        raise ValueError("`radius` must be positive.")
+    orientation = utils._array("orientation", orientation, (3,))
+    if np.all(orientation == 0):
+        raise ValueError("`orientation` must not be zero.")
     orientation = orientation / np.linalg.norm(orientation)
     substrate = _Substrate("cylinder", radius=radius, orientation=orientation)
     return substrate
@@ -120,22 +121,10 @@ def ellipsoid(semiaxes, R=np.eye(3)):
     substrate : disimpy.substrates._Substrate
         Substrate object.
     """
-    if (
-        not isinstance(semiaxes, np.ndarray)
-        or semiaxes.shape != (3,)
-        or not np.issubdtype(semiaxes.dtype, np.floating)
-    ):
-        raise ValueError(f"Incorrect value ({semiaxes}) for semiaxes")
-    if (
-        not isinstance(R, np.ndarray)
-        or R.shape != (3, 3)
-        or not np.issubdtype(R.dtype, np.floating)
-    ):
-        raise ValueError(f"Incorrect value ({R}) for R")
-    elif not np.isclose(np.linalg.det(R), 1) or not np.all(
-        np.isclose(R.T, np.linalg.inv(R))
-    ):
-        raise ValueError(f"R ({R}) is not a valid rotation matrix")
+    semiaxes = utils._array("semiaxes", semiaxes, (3,))
+    if np.any(semiaxes <= 0):
+        raise ValueError("`semiaxes` must be positive.")
+    R = utils._rotation("R", R)
     substrate = _Substrate("ellipsoid", semiaxes=semiaxes, R=R)
     return substrate
 
@@ -198,52 +187,28 @@ def mesh(
     substrate : disimpy.substrates._Substrate
         Substrate object.
     """
-    if (
-        not isinstance(vertices, np.ndarray)
-        or vertices.ndim != 2
-        or vertices.shape[1] != 3
-        or not np.issubdtype(vertices.dtype, np.floating)
-    ):
-        raise ValueError(f"Incorrect value ({vertices}) for vertices.")
-    if (
-        not isinstance(faces, np.ndarray)
-        or faces.ndim != 2
-        or faces.shape[1] != 3
-        or not np.issubdtype(faces.dtype, np.integer)
-    ):
-        raise ValueError(f"Incorrect value ({faces}) for faces.")
-    if not isinstance(periodic, bool):
-        raise ValueError(f"Incorrect value ({periodic}) for periodic")
-    if (
-        not isinstance(padding, np.ndarray)
-        or padding.shape != (3,)
-        or not np.issubdtype(padding.dtype, np.floating)
-    ):
-        raise ValueError(f"Incorrect value ({padding}) for padding")
-    if isinstance(init_pos, np.ndarray):
-        if (
-            init_pos.ndim != 2
-            or init_pos.shape[1] != 3
-            or not np.issubdtype(init_pos.dtype, np.floating)
-        ):
-            raise ValueError(f"Incorrect value ({init_pos}) for init_pos")
-    elif isinstance(init_pos, str):
-        if not (init_pos == "uniform" or init_pos == "intra" or init_pos == "extra"):
-            raise ValueError(f"Incorrect value ({init_pos}) for init_pos")
+    vertices = utils._array("vertices", vertices, ("n_vertices", 3))
+    faces = utils._array("faces", faces, ("n_triangles", 3), np.int64)
+    if len(faces) == 0:
+        raise ValueError("`faces` must contain at least one triangle.")
+    if np.any((faces < 0) | (faces >= len(vertices))):
+        raise ValueError("`faces` must contain indices of `vertices`.")
+    periodic = utils._bool("periodic", periodic)
+    padding = utils._array("padding", padding, (3,))
+    if np.any(padding < 0):
+        raise ValueError("`padding` must not be negative.")
+    if isinstance(init_pos, str):
+        if init_pos not in ("uniform", "intra", "extra"):
+            raise ValueError("`init_pos` must be 'uniform', 'intra', or 'extra'.")
     else:
-        raise ValueError(f"Incorrect value ({init_pos}) for init_pos")
-    if (
-        not isinstance(n_sv, np.ndarray)
-        or n_sv.shape != (3,)
-        or not np.issubdtype(n_sv.dtype, np.integer)
-    ):
-        raise ValueError(f"Incorrect value ({n_sv}) for n_sv")
-    if (
-        (perm_prob != 0 and not isinstance(perm_prob, float))
-        or perm_prob < 0
-        or perm_prob > 1
-    ):
-        raise ValueError(f"Incorrect value ({perm_prob}) for perm_prob.")
+        init_pos = utils._array("init_pos", init_pos, ("n_walkers", 3))
+    n_sv = utils._array("n_sv", n_sv, (3,), np.int64)
+    if np.any(n_sv < 1):
+        raise ValueError("`n_sv` must be positive.")
+    quiet = utils._bool("quiet", quiet)
+    perm_prob = utils._real("perm_prob", perm_prob)
+    if not 0 <= perm_prob <= 1:
+        raise ValueError("`perm_prob` must be from 0 to 1.")
     if not quiet:
         print("Aligning the corner of the simulated voxel with the origin")
     shift = -np.min(vertices, axis=0) + padding

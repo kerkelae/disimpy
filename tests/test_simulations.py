@@ -552,6 +552,34 @@ def test_permeable_mesh_voxel_boundaries():
     npt.assert_equal(np.all((positions > 0) & (positions < substrate.voxel_size)), True)
 
 
+def test_mesh_walkers_on_voxel_boundaries():
+    # Walkers that start on the faces, edges, or corners of the voxel of a
+    # non-periodic mesh stay in the voxel
+    mesh = np.load(DATA / "sphere_mesh.npz")
+    substrate = substrates.mesh(
+        mesh["vertices"], mesh["faces"], periodic=False, quiet=True
+    )
+    L = substrate.voxel_size
+    n = 1000
+    u = np.random.default_rng(SEED).random((n, 3)) * L
+    gradient, dt = example_gradient()
+    for init_pos in [
+        np.zeros((n, 3)),
+        np.tile(L, (n, 1)),
+        np.column_stack([np.zeros(n), u[:, 1], u[:, 2]]),
+        np.column_stack([u[:, 0], np.full(n, L[1]), u[:, 2]]),
+        np.column_stack([np.zeros(n), np.zeros(n), u[:, 2]]),
+    ]:
+        substrate.init_pos = init_pos
+        _, positions = simulations.simulation(
+            n, 2e-9, gradient, dt, substrate, final_pos=True, quiet=True
+        )
+        npt.assert_equal(np.all((positions > 0) & (positions < L)), True)
+    substrate.init_pos = np.full((n, 3), -1e-6)
+    with npt.assert_raises(ValueError):
+        simulations.simulation(n, 2e-9, gradient, dt, substrate, quiet=True)
+
+
 def test_free_diffusion(tmp_path):
 
     # Signal

@@ -1201,6 +1201,11 @@ def simulation(
                 positions = _fill_mesh(n_walkers, substrate, False, seed)
             if not quiet:
                 print("Finished calculating initial positions")
+        if not substrate.periodic:
+            if np.any((positions < 0) | (positions > substrate.voxel_size)):
+                raise ValueError("The initial positions must be in the voxel.")
+            # The collision check does not detect a boundary at distance 0
+            positions = np.clip(positions, epsilon, substrate.voxel_size - epsilon)
         kernel = _cuda_step_mesh
         args = (
             cuda.to_device(substrate.vertices, stream=stream),

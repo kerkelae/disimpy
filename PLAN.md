@@ -137,8 +137,11 @@ Gate: the references and the benchmark results are recorded.
     the configuration from `main`, so it starts after the release merge.
 - [ ] Repository settings: read-only workflow token (done), a required CI check
   on `main`, and secret scanning.
-- [ ] Add the release workflow. The owner must add the trusted publishers on
+- [x] Add the release workflow. The owner must add the trusted publishers on
   PyPI and TestPyPI.
+  - Evidence: `.github/workflows/release.yml` runs on `v*` tags. Pre-release
+    tags publish only to TestPyPI. `actionlint` and `zizmor` pass. The
+    publishers and the `testpypi` and `pypi` environments are still to do.
 - [x] Rename `license.txt` to `LICENSE`. Check the name of the Read the Docs
   configuration file. Add `CITATION.cff` for the JOSS paper.
   - Evidence: `.readthedocs.yaml` is the documented name. `cffconvert

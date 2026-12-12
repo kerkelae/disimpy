@@ -101,3 +101,12 @@ installed with pip:
 .. code-block::
 
     pip install --group docs
+
+Releases
+########
+
+To make a release, set the version in :code:`pyproject.toml` and merge the
+change into :code:`main`. Then push a tag that is the version with the prefix
+:code:`v`, for example :code:`v0.4.0`. The release workflow builds the package
+and publishes it to TestPyPI, PyPI, and GitHub Releases. A pre-release tag, for
+example :code:`v0.4.0rc1`, publishes only to TestPyPI.

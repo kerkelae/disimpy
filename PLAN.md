@@ -218,7 +218,12 @@ Each fix has a test that fails before the fix.
     170 MiB (was 520 to 540 MiB). Benchmark signals do not change. Edge and
     vertex hits have probability 0 for random points. #38 has no
     reproducible example.
-- [ ] Change the default `seed` to `None` (#25).
+- [x] Change the default `seed` to `None` (#25).
+  - Evidence: `seed=None` draws a seed from 0 to 2**32 - 1 (the range of
+    `np.random.seed`). Values outside this range raise `ValueError`.
+    `add_noise_to_data` uses a `Generator`: before, `seed=0` was not
+    reproducible, and the function changed the global NumPy state. The tests
+    give the seed explicitly. New tests fail before the change.
 - [ ] Remove the package-wide warning filters (#28).
 - [ ] Validation: accept all real numbers and real arrays. Use the error
   conventions.

@@ -551,7 +551,7 @@ def test_time_grid():
         init_pos=np.tile(r_0, (n_walkers, 1)),
     )
     signals = simulations.simulation(
-        n_walkers, diffusivity, gradient, dt, substrate, quiet=True
+        n_walkers, diffusivity, gradient, dt, substrate, quiet=True, seed=SEED
     )
     w = np.array([0.5, 1, 1, 1, 0.5])[:, np.newaxis]
     step_l = np.sqrt(6 * diffusivity * dt)
@@ -575,7 +575,7 @@ def test_permeable_mesh_voxel_boundaries():
     )
     gradient, dt = example_gradient()
     _, positions = simulations.simulation(
-        int(1e4), 2e-9, gradient, dt, substrate, final_pos=True, quiet=True
+        int(1e4), 2e-9, gradient, dt, substrate, final_pos=True, quiet=True, seed=SEED
     )
     npt.assert_equal(np.all((positions > 0) & (positions < substrate.voxel_size)), True)
 
@@ -600,12 +600,50 @@ def test_mesh_walkers_on_voxel_boundaries():
     ]:
         substrate.init_pos = init_pos
         _, positions = simulations.simulation(
-            n, 2e-9, gradient, dt, substrate, final_pos=True, quiet=True
+            n, 2e-9, gradient, dt, substrate, final_pos=True, quiet=True, seed=SEED
         )
         npt.assert_equal(np.all((positions > 0) & (positions < L)), True)
     substrate.init_pos = np.full((n, 3), -1e-6)
     with npt.assert_raises(ValueError):
-        simulations.simulation(n, 2e-9, gradient, dt, substrate, quiet=True)
+        simulations.simulation(n, 2e-9, gradient, dt, substrate, quiet=True, seed=SEED)
+
+
+def test_seed():
+    gradient, dt = example_gradient()
+    substrate = substrates.free()
+    signals = [
+        simulations.simulation(int(1e3), 2e-9, gradient, dt, substrate, quiet=True)
+        for _ in range(2)
+    ]
+    npt.assert_equal(np.all(signals[0] != signals[1]), True)
+    signals = [
+        simulations.simulation(
+            int(1e3), 2e-9, gradient, dt, substrate, seed=0, quiet=True
+        )
+        for _ in range(2)
+    ]
+    npt.assert_equal(signals[0], signals[1])
+    for seed in [-1, 2**32, 1.0]:
+        with npt.assert_raises(ValueError):
+            simulations.simulation(
+                int(1e3), 2e-9, gradient, dt, substrate, seed=seed, quiet=True
+            )
+
+
+def test_add_noise_to_data():
+    data = np.ones(int(1e5))
+    for seed in [0, 1]:
+        npt.assert_equal(
+            simulations.add_noise_to_data(data, 0.1, seed=seed),
+            simulations.add_noise_to_data(data, 0.1, seed=seed),
+        )
+    npt.assert_equal(
+        np.all(
+            simulations.add_noise_to_data(data, 0.1)
+            != simulations.add_noise_to_data(data, 0.1)
+        ),
+        True,
+    )
 
 
 def test_free_diffusion(tmp_path):
@@ -620,7 +658,9 @@ def test_free_diffusion(tmp_path):
     gradient, dt = gradients.interpolate_gradient(gradient, dt, n_t)
     gradient = gradients.set_b(gradient, dt, bs)
     substrate = substrates.free()
-    signals = simulations.simulation(n_s, diffusivity, gradient, dt, substrate)
+    signals = simulations.simulation(
+        n_s, diffusivity, gradient, dt, substrate, seed=SEED
+    )
     npt.assert_almost_equal(signals / n_s, np.exp(-bs * diffusivity), 2)
 
     # Walker trajectories
@@ -630,7 +670,7 @@ def test_free_diffusion(tmp_path):
     gradient, dt = gradients.interpolate_gradient(gradient, dt, n_t)
     traj_file = str(tmp_path / "traj.txt")
     signals = simulations.simulation(
-        n_s, diffusivity, gradient, dt, substrate, traj=traj_file
+        n_s, diffusivity, gradient, dt, substrate, traj=traj_file, seed=SEED
     )
     trajectories = np.loadtxt(traj_file)
     npt.assert_equal(trajectories.shape, (n_t, n_s * 3))
@@ -654,7 +694,7 @@ def test_cylinder_diffusion(tmp_path):
             radius=radius, orientation=np.array([1.0, 0, 0])
         )
         signals = simulations.simulation(
-            n_s, diffusivity, gradient, dt, substrate, traj=traj_file
+            n_s, diffusivity, gradient, dt, substrate, traj=traj_file, seed=SEED
         )
         trajectories = np.loadtxt(traj_file).reshape((n_t, n_s, 3))
         max_pos = np.max(np.linalg.norm(trajectories[..., 1::], axis=2))
@@ -677,7 +717,9 @@ def test_cylinder_diffusion(tmp_path):
     cylinder_substrate = substrates.cylinder(
         orientation=np.array([0, 0, 1.0]), radius=5e-6
     )
-    signals = simulations.simulation(n_s, diffusivity, gradient, dt, cylinder_substrate)
+    signals = simulations.simulation(
+        n_s, diffusivity, gradient, dt, cylinder_substrate, seed=SEED
+    )
     misst_signals_path = (
         DATA / "misst_cylinder_signal_smalldelta_30ms_bigdelta_40ms_radius_5um.txt"
     )
@@ -696,7 +738,9 @@ def test_cylinder_diffusion(tmp_path):
     cylinder_substrate = substrates.cylinder(
         orientation=np.array([0, 0, 1.0]), radius=5e-6
     )
-    signals = simulations.simulation(n_s, diffusivity, gradient, dt, cylinder_substrate)
+    signals = simulations.simulation(
+        n_s, diffusivity, gradient, dt, cylinder_substrate, seed=SEED
+    )
     misst_signals_path = (
         DATA / "misst_cylinder_signal_smalldelta_1ms_bigdelta_40ms_radius_5um.txt"
     )
@@ -712,12 +756,18 @@ def test_cylinder_diffusion(tmp_path):
     gradient, dt = gradients.interpolate_gradient(gradient, dt, n_t)
     gradient = gradients.set_b(gradient, dt, bs)
     substrate = substrates.cylinder(orientation=np.array([1.0, 0, 1.0]), radius=5e-6)
-    signals_1 = simulations.simulation(n_s, diffusivity, gradient, dt, substrate)
+    signals_1 = simulations.simulation(
+        n_s, diffusivity, gradient, dt, substrate, seed=SEED
+    )
     substrate = substrates.cylinder(orientation=-np.array([1.0, 0, 1.0]), radius=5e-6)
-    signals_2 = simulations.simulation(n_s, diffusivity, gradient, dt, substrate)
+    signals_2 = simulations.simulation(
+        n_s, diffusivity, gradient, dt, substrate, seed=SEED
+    )
     npt.assert_almost_equal(signals_1 / n_s, signals_2 / n_s)
     substrate = substrates.cylinder(orientation=-np.array([1.0, 0, 0]), radius=5e-6)
-    signals_3 = simulations.simulation(n_s, diffusivity, gradient, dt, substrate)
+    signals_3 = simulations.simulation(
+        n_s, diffusivity, gradient, dt, substrate, seed=SEED
+    )
     npt.assert_almost_equal(signals_3 / n_s, np.exp(-bs * diffusivity), 2)
 
     return
@@ -735,7 +785,7 @@ def test_sphere_diffusion(tmp_path):
     radius = 5e-6
     substrate = substrates.sphere(radius)
     signals = simulations.simulation(
-        n_s, diffusivity, gradient, dt, substrate, traj=traj_file
+        n_s, diffusivity, gradient, dt, substrate, traj=traj_file, seed=SEED
     )
     trajectories = np.loadtxt(traj_file).reshape((n_t, n_s, 3))
     max_pos = np.max(np.linalg.norm(trajectories, axis=2))
@@ -756,7 +806,9 @@ def test_sphere_diffusion(tmp_path):
     gradient, dt = gradients.interpolate_gradient(gradient, dt, n_t)
     gradient = gradients.set_b(gradient, dt, bs)
     cylinder_substrate = substrates.sphere(radius=5e-6)
-    signals = simulations.simulation(n_s, diffusivity, gradient, dt, cylinder_substrate)
+    signals = simulations.simulation(
+        n_s, diffusivity, gradient, dt, cylinder_substrate, seed=SEED
+    )
     misst_signals_path = (
         DATA / "misst_sphere_signal_smalldelta_30ms_bigdelta_40ms_radius_5um.txt"
     )
@@ -773,7 +825,9 @@ def test_sphere_diffusion(tmp_path):
     gradient, dt = gradients.interpolate_gradient(gradient, dt, n_t)
     gradient = gradients.set_b(gradient, dt, bs)
     cylinder_substrate = substrates.sphere(radius=5e-6)
-    signals = simulations.simulation(n_s, diffusivity, gradient, dt, cylinder_substrate)
+    signals = simulations.simulation(
+        n_s, diffusivity, gradient, dt, cylinder_substrate, seed=SEED
+    )
     misst_signals_path = (
         DATA / "misst_sphere_signal_smalldelta_1ms_bigdelta_40ms_radius_5um.txt"
     )
@@ -795,7 +849,7 @@ def test_ellipsoid_diffusion(tmp_path):
     semiaxes = np.ones(3) * radius
     substrate = substrates.ellipsoid(semiaxes)
     signals = simulations.simulation(
-        n_s, diffusivity, gradient, dt, substrate, traj=traj_file
+        n_s, diffusivity, gradient, dt, substrate, traj=traj_file, seed=SEED
     )
     trajectories = np.loadtxt(traj_file).reshape((n_t, n_s, 3))
     max_pos = np.max(np.linalg.norm(trajectories, axis=2))
@@ -804,7 +858,9 @@ def test_ellipsoid_diffusion(tmp_path):
 
     # Compare signal to a sphere
     substrate = substrates.sphere(radius)
-    signals_sphere = simulations.simulation(n_s, diffusivity, gradient, dt, substrate)
+    signals_sphere = simulations.simulation(
+        n_s, diffusivity, gradient, dt, substrate, seed=SEED
+    )
     npt.assert_almost_equal(signals, signals_sphere)
     return
 
@@ -847,7 +903,7 @@ def test_mesh_diffusion():
                 )
 
                 signals, pos = simulations.simulation(
-                    n_s, diffusivity, gradient, dt, substrate, final_pos=True
+                    n_s, diffusivity, gradient, dt, substrate, final_pos=True, seed=SEED
                 )
 
                 # Compare to misst signal
@@ -902,7 +958,7 @@ def test_mesh_diffusion():
                 n_sv=n_sv,
             )
             signals, pos = simulations.simulation(
-                n_s, diffusivity, gradient, dt, substrate, final_pos=True
+                n_s, diffusivity, gradient, dt, substrate, final_pos=True, seed=SEED
             )
             r = np.max(
                 np.linalg.norm(
@@ -936,7 +992,7 @@ def test_mesh_diffusion():
         vertices = example_mesh["vertices"]
         substrate = substrates.mesh(vertices, faces, init_pos="intra", periodic=True)
         signals, pos = simulations.simulation(
-            n_s, diffusivity, gradient, dt, substrate, final_pos=True
+            n_s, diffusivity, gradient, dt, substrate, final_pos=True, seed=SEED
         )
         npt.assert_equal(np.all(np.max(pos, axis=0) < substrate.voxel_size), True)
         npt.assert_equal(np.all(np.min(pos, axis=0) > 0), True)

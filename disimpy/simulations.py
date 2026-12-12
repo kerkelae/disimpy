@@ -971,19 +971,18 @@ def add_noise_to_data(data, sigma, seed=None):
     sigma : float
         Standard deviation of noise in each channel.
     seed : int, optional
-        Seed for pseudorandom number generation.
+        Seed for pseudorandom number generation. If None, the seed is random.
 
     Returns
     -------
     noisy_data : numpy.ndarray
         Noisy data.
     """
-    if seed:
-        np.random.seed(seed)
+    rng = np.random.default_rng(seed)
     noisy_data = np.abs(
         data
-        + np.random.normal(size=data.shape, scale=sigma, loc=0)
-        + 1j * np.random.normal(size=data.shape, scale=sigma, loc=0)
+        + rng.normal(size=data.shape, scale=sigma, loc=0)
+        + 1j * rng.normal(size=data.shape, scale=sigma, loc=0)
     )
     return noisy_data
 
@@ -1002,7 +1001,7 @@ def simulation(
     gradient,
     dt,
     substrate,
-    seed=123,
+    seed=None,
     traj=None,
     final_pos=False,
     all_signals=False,
@@ -1032,7 +1031,8 @@ def simulation(
         Substrate object containing information about the simulated
         microstructure.
     seed : int, optional
-        Seed for pseudorandom number generation.
+        Seed for pseudorandom number generation, from 0 to 2**32 - 1. If None,
+        the seed is random.
     traj : str, optional
         Path of a file in which to save the simulated random walker
         trajectories. The file can become very large! Every line represents a
@@ -1084,7 +1084,9 @@ def simulation(
         raise ValueError(f"Incorrect value ({dt}) for dt")
     if not isinstance(substrate, substrates._Substrate):
         raise ValueError(f"Incorrect value ({substrate}) for substrate")
-    if not isinstance(seed, int) or seed < 0:
+    if seed is None:
+        seed = int(np.random.default_rng().integers(2**32))
+    if not isinstance(seed, int) or seed < 0 or seed >= 2**32:
         raise ValueError(f"Incorrect value ({seed}) for seed")
     if traj:
         if not isinstance(traj, str):

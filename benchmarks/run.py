@@ -45,8 +45,8 @@ def pgse(T, n_on, n_off):
 
 
 def load_mesh(path):
-    mesh = np.load(path)
-    return mesh["vertices"], mesh["faces"]
+    with np.load(path) as mesh:
+        return mesh["vertices"], mesh["faces"]
 
 
 def icosphere(n_subdivisions):

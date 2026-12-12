@@ -225,7 +225,7 @@ def test_mesh():
         vertices=vertices,
         faces=faces,
         periodic=True,
-        n_sv=np.zeros((3)).astype(float),
+        n_sv=np.zeros(3).astype(float),
     )
     npt.assert_raises(
         ValueError,
@@ -306,7 +306,6 @@ def test__triangle_box_overlap():
     return
 
 
-
 def test__interval_sv_overlap_1d():
     xs = np.arange(11)
     npt.assert_equal(substrates._interval_sv_overlap(xs, 0, 0), (0, 1))
@@ -354,7 +353,6 @@ def test__mesh_space_subdivision():
     desired_subvoxel_indices = np.load(DATA / "desired_subvoxel_indices.npy")
     npt.assert_almost_equal(subvoxel_indices, desired_subvoxel_indices)
     return
-
 
 
 def test__aabb_to_mesh():

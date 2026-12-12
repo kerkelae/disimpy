@@ -111,9 +111,8 @@ Gate: the references and the benchmark results are recorded.
   - Evidence: hatchling backend. Runtime dependencies: numba and numpy.
     Matplotlib is the `plot` extra. The wheel installs and imports in a clean
     Python 3.15 environment without matplotlib.
-- [ ] Put the test, docs, and lint dependencies in dependency groups.
-  - Evidence: `test`, `docs`, and `dev` groups added. The `lint` group comes
-    with Ruff.
+- [x] Put the test, docs, and lint dependencies in dependency groups.
+  - Evidence: `test`, `docs`, `lint`, and `dev` (all three) groups.
 - [x] Replace `np.trapz` (removed in NumPy 2).
   - Evidence: `np.trapezoid`. The CPU tests pass with NumPy 2.5.5 and
     `-W error::DeprecationWarning`.
@@ -125,7 +124,10 @@ Gate: the references and the benchmark results are recorded.
     example). The full suite gives the
     same result as `main` (32 passed, 12 failed). `mesh_neuron` and
     `mesh_periodic` give the same signals as `main.json` (max |z| = 0).
-- [ ] Use Ruff to lint and format.
+- [x] Use Ruff to lint and format.
+  - Evidence: rules `E4`, `E7`, `E9`, `F`, `I`, and `UP`. `ruff check .` and
+    `ruff format --check .` pass. The changes are mechanical. The test results
+    do not change.
 - [ ] CI: lint, CPU tests on Linux for Python 3.11 to 3.15, CPU tests on
   Windows, docs build, and wheel build and installation.
 - [ ] Use Dependabot for GitHub Actions only.

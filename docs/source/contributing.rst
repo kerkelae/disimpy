@@ -58,8 +58,15 @@ a-fork>`_.
 Code style
 ##########
 
-All code should be formatted with `Black <https://github.com/psf/black>`_ using
-the default settings and documented following the `Numpy docstring conventions
+All code should be linted and formatted with `Ruff
+<https://docs.astral.sh/ruff/>`_ using the settings in :code:`pyproject.toml`:
+
+.. code-block::
+
+   ruff check .
+   ruff format .
+
+All code should be documented following the `Numpy docstring conventions
 <https://numpydoc.readthedocs.io/en/latest/format.html>`_ (except trivial
 internal functions).
 

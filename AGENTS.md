@@ -23,6 +23,7 @@ Update this file when the layout or the commands change.
 
 - Install: `pip install -e . --group dev`
 - Test: `python -m pytest`
+- Lint and format: `ruff check .` and `ruff format .`
 - `test_simulations.py` needs a physical NVIDIA GPU. The other tests run on a
   CPU.
 - Benchmark: `python benchmarks/run.py OUTPUT.json`, then

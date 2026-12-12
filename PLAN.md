@@ -195,8 +195,11 @@ Each fix has a test that fails before the fix.
     steps. The phase is the trapezoidal sum, as in `calc_q` and `calc_b`. New
     test: the exact signal of this scheme on a 5-point grid (old code: 0.513,
     exact: -0.730). `run.py --compare` against `main.json`: max |z| = 1.28.
-- [ ] `perm_prob` also applies to the voxel boundaries of non-periodic meshes,
+- [x] `perm_prob` also applies to the voxel boundaries of non-periodic meshes,
   so walkers can leave the voxel. Apply it only to the mesh triangles.
+  - Evidence: the kernel reflects on the 12 boundary triangles. New test: with
+    `perm_prob=1.0`, all walkers stay in the voxel (fails before the fix). The
+    benchmark signals do not change (the permeable scenarios are periodic).
 - [ ] Confine walkers that start on voxel faces, edges, or corners.
 - [ ] Inside test for `init_pos="intra"` and `"extra"`: ray parity is not
   reliable on edges and vertices, and the number of intersections has a hard

@@ -15,7 +15,6 @@ substrate is done first.
 import argparse
 import json
 import os
-import pickle
 import platform
 import subprocess
 import sys
@@ -26,7 +25,7 @@ import numpy as np
 
 from disimpy import gradients, simulations, substrates
 
-TEST_DATA = os.path.join(os.path.dirname(__file__), "..", "disimpy", "tests")
+TEST_DATA = os.path.join(os.path.dirname(__file__), "..", "tests", "data")
 DIFFUSIVITY = 2e-9
 N_T = 1000
 N_WALKERS = 10_000
@@ -45,10 +44,9 @@ def pgse(T, n_on, n_off):
     return gradients.set_b(gradient, dt, bvals), dt, bvals
 
 
-def load_mesh(name):
-    with open(os.path.join(TEST_DATA, f"{name}.pkl"), "rb") as f:
-        mesh = pickle.load(f)
-    return mesh["vertices"], mesh["faces"]
+def load_mesh(path):
+    with np.load(path) as mesh:
+        return mesh["vertices"], mesh["faces"]
 
 
 def icosphere(n_subdivisions):
@@ -105,7 +103,7 @@ def scenarios():
     long_pulse = lambda: pgse(70e-3, 300, 300)  # delta = 30 ms, DELTA = 40 ms
     short_pulse = lambda: pgse(41e-3, 10, 10)  # delta = 1 ms, DELTA = 40 ms
     free_ref = lambda bvals: np.exp(-bvals * DIFFUSIVITY)
-    cylinder_mesh = lambda: load_mesh("cylinder_mesh_closed")
+    cylinder_mesh = lambda: load_mesh(os.path.join(TEST_DATA, "cylinder_mesh_closed.npz"))
     return {
         "free": dict(
             gradient=long_pulse,
@@ -180,7 +178,7 @@ def scenarios():
         "mesh_neuron": dict(
             gradient=long_pulse,
             substrate=lambda: substrates.mesh(
-                *load_mesh("neuron-model"), True, init_pos="intra", quiet=True
+                *load_mesh(os.path.join(TEST_DATA, "neuron_mesh.npz")), True, init_pos="intra", quiet=True
             ),
             reference=None,
         ),

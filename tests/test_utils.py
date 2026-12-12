@@ -1,11 +1,9 @@
 """This module contains tests of the utils module."""
 
-import os
 import numpy as np
 import numpy.testing as npt
-import matplotlib.pyplot as plt
 
-from .. import utils
+from disimpy import utils
 
 
 SEED = 123

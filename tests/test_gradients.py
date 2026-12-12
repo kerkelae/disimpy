@@ -1,11 +1,13 @@
 """This module contains tests of the gradients module."""
 
-import os
+from pathlib import Path
 
 import numpy as np
 import numpy.testing as npt
 
-from .. import gradients, utils
+from disimpy import gradients, utils
+
+DATA = Path(__file__).parent / "data"
 
 
 def example_gradient():
@@ -123,7 +125,7 @@ def test_load_camino_scheme_file():
     gradient = np.concatenate([gradient for _ in bs], axis=0)
     gradient = gradients.set_b(gradient, dt, bs)
     gradient_camino, dt_camino = gradients.load_camino_scheme_file(
-        os.path.join(os.path.dirname(gradients.__file__), "tests", "camino.scheme")
+        DATA / "camino.scheme"
     )
     npt.assert_almost_equal(gradient_camino, gradient)
     npt.assert_almost_equal(dt_camino, dt)

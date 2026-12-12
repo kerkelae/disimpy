@@ -45,10 +45,14 @@ specify things such as branch and commit):
 Automated tests
 ###############
 
-To confirm that the installed simulator works, you should run tests by executing
-the following in the Python interpreter:
+The tests are in the repository and are not included in the package. To
+confirm that the simulator works, clone the repository and run the tests:
 
-.. code-block:: python
+.. code-block::
 
-   from disimpy.tests import test_all
-   test_all()
+   git clone https://github.com/kerkelae/disimpy.git
+   cd disimpy
+   pip install -e . --group test
+   python -m pytest
+
+The simulation tests need an NVIDIA GPU.

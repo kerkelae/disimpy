@@ -117,9 +117,14 @@ Gate: the references and the benchmark results are recorded.
 - [x] Replace `np.trapz` (removed in NumPy 2).
   - Evidence: `np.trapezoid`. The CPU tests pass with NumPy 2.5.5 and
     `-W error::DeprecationWarning`.
-- [ ] Move the tests to `tests/`. Remove `disimpy.tests` from the wheel.
+- [x] Move the tests to `tests/`. Remove `disimpy.tests` from the wheel.
   Convert the test meshes from `.pkl` to `.npz`. Put the tutorial meshes in
   package data.
+  - Evidence: the wheel is 0.9 MB and contains only the package and
+    `disimpy/data/` (the example mesh and the neuron STL for the meshio
+    example). The full suite gives the
+    same result as `main` (32 passed, 12 failed). `mesh_neuron` and
+    `mesh_periodic` give the same signals as `main.json` (max |z| = 0).
 - [ ] Use Ruff to lint and format.
 - [ ] CI: lint, CPU tests on Linux for Python 3.11 to 3.15, CPU tests on
   Windows, docs build, and wheel build and installation.

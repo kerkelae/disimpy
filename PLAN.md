@@ -158,8 +158,17 @@ Gate: CI passes. The wheel installs and imports on Linux and Windows.
 Do this before the fixes in Phase 3, so that the Phase 0 references stay valid
 for the comparison.
 
-- [ ] Port the kernels to Numba-CUDA-MLIR.
-- [ ] Select the random number generator from the Phase 0 findings.
+- [x] Port the kernels to Numba-CUDA-MLIR.
+  - Evidence: `cu12` and `cu13` extras. Numba-CUDA-MLIR needs the CUDA runtime
+    library at import, so CI and Read the Docs install `cu13`. All 25 GPU
+    tests pass (`main`: 12 fail). `run.py --compare` against `main.json`: max
+    |z| = 1.23 over all scenarios. Run times and memory do not change.
+- [x] Select the random number generator from the Phase 0 findings.
+  - Evidence: Philox4x32-10 keyed by the seed. The counter is the walker index,
+    the time point, and the draw index, so there is no state array, and the
+    results do not depend on the block size. It agrees with the Random123
+    known-answer vectors. One draw gives a uniform unit step from two uniform
+    numbers.
 - [ ] Use one flow for all substrates: prepare, run, and reduce. Use one phase
   update.
 - [ ] Remove `time.sleep` from the mesh time loop and the host

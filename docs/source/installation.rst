@@ -2,45 +2,39 @@
 Installation
 ************
 
-Hardware requirements
-#####################
+Requirements
+############
 
-You need an Nvidia CUDA-capable GPU with compute capability 2.0 or above with
-the appropriate Nvidia driver. You can check if your GPU is supported on
-`Nvidia's website <https://developer.nvidia.com/cuda-gpus>`_.
-
-Software requirements
-#####################
-
-You need the CUDA Toolkit (version 8.0 or above), which can be installed `using
-Conda <https://numba.pydata.org/numba-doc/dev/cuda/overview.html#software>`_
-(recommended) or from `Nvidia <https://developer.nvidia.com/cuda-toolkit>`_.
-Make sure that the version you install supports your Nvidia driver or upgrade
-the driver. The driver requirements of each CUDA Toolkit version can be found in
-the `release notes <https://developer.nvidia.com/cuda-toolkit-archive>`_. If you
-use the CUDA Toolkit not installed by Conda and encounter issues, check that the
-`installation path is configured so that Numba can access it
-<https://numba.pydata.org/numba-doc/dev/cuda/overview.html#setting-cuda-installation-path>`_.
+You need an NVIDIA GPU and an NVIDIA driver. The CUDA toolkit comes from pip
+packages, so you do not need to install it. Disimpy supports Linux and
+Windows.
 
 Installation
 ############
 
-It is strongly recommended to install Disimpy in a virtual environment. The
-most recent release can be installed with pip:
+Install Disimpy in a virtual environment. Select the extra that agrees with the
+CUDA version of your driver. The command :code:`nvidia-smi` shows this version.
+For CUDA 13:
 
 .. code-block::
 
-    pip install disimpy
+    pip install "disimpy[cu13]"
+
+For CUDA 12:
+
+.. code-block::
+
+    pip install "disimpy[cu12]"
 
 For advanced users
 ******************
 
-The package can also be installed directly from source (note that you can
-specify things such as branch and commit):
+You can also install Disimpy from source. You can specify a branch or a
+commit:
 
 .. code-block::
 
-    pip install git+https://github.com/kerkelae/disimpy.git
+    pip install "disimpy[cu13] @ git+https://github.com/kerkelae/disimpy.git"
 
 Automated tests
 ###############
@@ -52,7 +46,7 @@ confirm that the simulator works, clone the repository and run the tests:
 
    git clone https://github.com/kerkelae/disimpy.git
    cd disimpy
-   pip install -e . --group test
+   pip install -e ".[cu13]" --group test
    python -m pytest
 
 The simulation tests need an NVIDIA GPU.

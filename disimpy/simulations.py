@@ -1,20 +1,14 @@
 """This module contains code for running diffusion-weighted MR simulations."""
 
-import contextlib
 import math
-import os
 import sys
 import time
 import warnings
 
 import numba
 import numpy as np
-from numba import cuda
-from numba.cuda.random import (
-    create_xoroshiro128p_states,
-    xoroshiro128p_normal_float64,
-    xoroshiro128p_uniform_float64,
-)
+from numba_cuda_mlir import cuda
+from numba_cuda_mlir.cuda import float64, int64, uint32, uint64
 
 from . import substrates, utils
 from .gradients import GAMMA
@@ -87,8 +81,8 @@ def _cuda_triangle_normal(triangle, normal):
     -------
     None
     """
-    v = cuda.local.array(3, numba.float64)
-    k = cuda.local.array(3, numba.float64)
+    v = cuda.local.array(3, float64)
+    k = cuda.local.array(3, float64)
     for i in range(3):
         v[i] = triangle[0, i] - triangle[1, i]
         k[i] = triangle[0, i] - triangle[2, i]
@@ -119,23 +113,43 @@ def _cuda_get_triangle(i, vertices, faces, triangle):
 
 
 @cuda.jit(device=True)
-def _cuda_random_step(step, rng_states, thread_id):
-    """Generate a random step from a uniform distribution over a sphere.
+def _philox(c0, c1, c2, c3, seed):
+    """Return four random 32-bit integers from the Philox4x32-10 generator."""
+    x0 = uint32(c0)
+    x1 = uint32(c1)
+    x2 = uint32(c2)
+    x3 = uint32(c3)
+    k0 = uint32(seed & 0xFFFFFFFF)
+    k1 = uint32(seed >> 32)
+    for _ in range(10):
+        p0 = uint64(0xD2511F53) * uint64(x0)
+        p1 = uint64(0xCD9E8D57) * uint64(x2)
+        x0 = uint32(p1 >> uint64(32)) ^ x1 ^ k0
+        x2 = uint32(p0 >> uint64(32)) ^ x3 ^ k1
+        x1 = uint32(p1 & uint64(0xFFFFFFFF))
+        x3 = uint32(p0 & uint64(0xFFFFFFFF))
+        k0 = uint32(k0 + uint32(0x9E3779B9))
+        k1 = uint32(k1 + uint32(0xBB67AE85))
+    return x0, x1, x2, x3
 
-    Parameters
-    ----------
-    step : numba.cuda.cudadrv.devicearray.DeviceNDArray
-    rng_states : numba.cuda.cudadrv.devicearray.DeviceNDArray
-    thread_id : int
 
-    Returns
-    -------
-    None
-    """
-    for i in range(3):
-        step[i] = xoroshiro128p_normal_float64(rng_states, thread_id)
-    _cuda_normalize_vector(step)
-    return
+@cuda.jit(device=True)
+def _uniform(a, b):
+    """Return a random number in (0, 1) from two random 32-bit integers."""
+    x = (uint64(a) << uint64(21)) ^ (uint64(b) >> uint64(11))
+    return (float64(x) + 0.5) * 2.0**-53
+
+
+@cuda.jit(device=True)
+def _cuda_random_step(step, seed, walker, t):
+    """Make a random unit step for walker `walker` at time point `t`."""
+    a, b, c, d = _philox(walker, t, 0, 0, seed)
+    z = 2.0 * _uniform(a, b) - 1.0
+    phi = 2.0 * math.pi * _uniform(c, d)
+    r = math.sqrt(1.0 - z * z)
+    step[0] = r * math.cos(phi)
+    step[1] = r * math.sin(phi)
+    step[2] = z
 
 
 @cuda.jit(device=True)
@@ -151,7 +165,7 @@ def _cuda_mat_mul(R, v):
     -------
     None
     """
-    rotated_v = cuda.local.array(3, numba.float64)
+    rotated_v = cuda.local.array(3, float64)
     rotated_v[0] = R[0, 0] * v[0] + R[0, 1] * v[1] + R[0, 2] * v[2]
     rotated_v[1] = R[1, 0] * v[0] + R[1, 1] * v[1] + R[1, 2] * v[2]
     rotated_v[2] = R[2, 0] * v[0] + R[2, 1] * v[1] + R[2, 2] * v[2]
@@ -251,11 +265,11 @@ def _cuda_ray_triangle_intersection_check(triangle, r0, step):
     A = triangle[0]
     B = triangle[1]
     C = triangle[2]
-    T = cuda.local.array(3, numba.float64)
-    E_1 = cuda.local.array(3, numba.float64)
-    E_2 = cuda.local.array(3, numba.float64)
-    P = cuda.local.array(3, numba.float64)
-    Q = cuda.local.array(3, numba.float64)
+    T = cuda.local.array(3, float64)
+    E_1 = cuda.local.array(3, float64)
+    E_2 = cuda.local.array(3, float64)
+    P = cuda.local.array(3, float64)
+    Q = cuda.local.array(3, float64)
     for i in range(3):
         T[i] = r0[i] - A[i]
         E_1[i] = B[i] - A[i]
@@ -270,12 +284,12 @@ def _cuda_ray_triangle_intersection_check(triangle, r0, step):
         if u >= 0 and u <= 1 and v >= 0 and v <= 1 and u + v <= 1:
             return t
         else:
-            return np.nan
+            return math.nan
     else:
-        return np.nan
+        return math.nan
 
 
-@numba.jit(nopython=True)
+@cuda.jit(device=True)
 def _cuda_reflection(r0, step, d, normal, epsilon):
     """Calculate reflection and update r0 and step. Epsilon is the amount by
     which the new position differs from the reflection point.
@@ -293,8 +307,8 @@ def _cuda_reflection(r0, step, d, normal, epsilon):
     -------
     float
     """
-    intersection = cuda.local.array(3, numba.float64)
-    v = cuda.local.array(3, numba.float64)
+    intersection = cuda.local.array(3, float64)
+    v = cuda.local.array(3, float64)
     for i in range(3):
         intersection[i] = r0[i] + d * step[i]
         v[i] = intersection[i] - r0[i]
@@ -311,7 +325,7 @@ def _cuda_reflection(r0, step, d, normal, epsilon):
     return
 
 
-@numba.jit(nopython=True)
+@cuda.jit(device=True)
 def _cuda_crossing(r0, step, d, normal, epsilon):
     """Make the random walker pass through the triangle and update r0. Epsilon
     is the amount by which the new position differs from the surface.
@@ -329,8 +343,8 @@ def _cuda_crossing(r0, step, d, normal, epsilon):
     -------
     None
     """
-    intersection = cuda.local.array(3, numba.float64)
-    v = cuda.local.array(3, numba.float64)
+    intersection = cuda.local.array(3, float64)
+    v = cuda.local.array(3, float64)
     for i in range(3):
         intersection[i] = r0[i] + d * step[i]
         v[i] = intersection[i] - r0[i]
@@ -421,7 +435,8 @@ def _initial_positions_ellipsoid(n_walkers, semiaxes, R):
 @cuda.jit()
 def _cuda_fill_mesh(
     points,
-    rng_states,
+    seed,
+    n_round,
     intra,
     vertices,
     faces,
@@ -441,17 +456,20 @@ def _cuda_fill_mesh(
     if thread_id >= points.shape[0] or points[thread_id, 0] != math.inf:
         return
 
-    point = cuda.local.array(3, numba.float64)
-    for i in range(3):
-        point[i] = xoroshiro128p_uniform_float64(rng_states, thread_id) * voxel_size[i]
-    ray = cuda.local.array(3, numba.float64)
+    point = cuda.local.array(3, float64)
+    a, b, c, d = _philox(thread_id, n_round, 0, 1, seed)
+    point[0] = _uniform(a, b) * voxel_size[0]
+    point[1] = _uniform(c, d) * voxel_size[1]
+    a, b, c, d = _philox(thread_id, n_round, 1, 1, seed)
+    point[2] = _uniform(a, b) * voxel_size[2]
+    ray = cuda.local.array(3, float64)
     ray[0] = 1.0
     ray[1] = 0.0
     ray[2] = 0.0
 
     # Find the subvoxels the ray intersects
-    lls = cuda.local.array(3, numba.int64)
-    uls = cuda.local.array(3, numba.int64)
+    lls = cuda.local.array(3, int64)
+    uls = cuda.local.array(3, int64)
     lls[0] = _ll_subvoxel_overlap(xs, point[0], point[0] + ray[0])
     lls[1] = _ll_subvoxel_overlap(ys, point[1], point[1] + ray[1])
     lls[2] = _ll_subvoxel_overlap(zs, point[2], point[2] + ray[2])
@@ -463,8 +481,8 @@ def _cuda_fill_mesh(
     # number of intersections allowed is 1000. Increase this number for very
     # complex meshes.
     n_intersections = 0
-    triangle = cuda.local.array((3, 3), numba.float64)
-    triangles = cuda.local.array(1000, numba.int64)
+    triangle = cuda.local.array((3, 3), float64)
+    triangles = cuda.local.array(1000, int64)
 
     # Loop over the subvoxels
     for x in range(lls[0], uls[0]):
@@ -520,7 +538,6 @@ def _fill_mesh(n_points, substrate, intra, seed, cuda_bs=128):
     bs = cuda_bs
     gs = int(math.ceil(float(n_points) / bs))
     stream = cuda.stream()
-    rng_states = create_xoroshiro128p_states(gs * bs, seed=seed, stream=stream)
 
     if substrate.periodic:
         d_vertices = cuda.to_device(substrate.vertices, stream=stream)
@@ -550,12 +567,14 @@ def _fill_mesh(n_points, substrate, intra, seed, cuda_bs=128):
     d_n_sv = cuda.to_device(substrate.n_sv, stream=stream)
     points_sampled = False
     points = np.array([])
+    n_round = 0
     while not points_sampled:
         new_points = np.ones((n_points, 3)).astype(np.float64) * math.inf
         d_points = cuda.to_device(new_points, stream=stream)
         _cuda_fill_mesh[gs, bs, stream](
             d_points,
-            rng_states,
+            seed,
+            n_round,
             intra,
             d_vertices,
             d_faces,
@@ -575,6 +594,7 @@ def _fill_mesh(n_points, substrate, intra, seed, cuda_bs=128):
             points = np.vstack((points, new_points[~np.isinf(new_points)[:, 0]]))
         if points.shape[0] >= n_points:
             points_sampled = True
+        n_round += 1
     return points[0:n_points]
 
 
@@ -623,8 +643,8 @@ def _ll_subvoxel_overlap(xs, x1, x2):
         ll = len(xs) - 1
         return ll
     else:
-        for i, x in enumerate(xs):
-            if x > xmin:
+        for i in range(len(xs)):
+            if xs[i] > xmin:
                 ll = i - 1
                 return ll
         ll = 0
@@ -642,8 +662,8 @@ def _ul_subvoxel_overlap(xs, x1, x2):
         ul = 0
         return ul
     else:
-        for i, x in enumerate(xs):
-            if not x < xmax:
+        for i in range(len(xs)):
+            if not xs[i] < xmax:
                 ul = i
                 return ul
         ul = len(xs) - 1
@@ -679,13 +699,13 @@ def _ul_subvoxel_overlap_periodic(xs, x1, x2):
 
 
 @cuda.jit()
-def _cuda_step_free(positions, g_x, g_y, g_z, phases, rng_states, t, step_l, dt):
+def _cuda_step_free(positions, g_x, g_y, g_z, phases, seed, t, step_l, dt):
     """Kernel function for free diffusion."""
     thread_id = cuda.grid(1)
     if thread_id >= positions.shape[0]:
         return
-    step = cuda.local.array(3, numba.float64)
-    _cuda_random_step(step, rng_states, thread_id)
+    step = cuda.local.array(3, float64)
+    _cuda_random_step(step, seed, thread_id, t)
     for i in range(3):
         positions[thread_id, i] = positions[thread_id, i] + step[i] * step_l
     for m in range(g_x.shape[0]):
@@ -708,7 +728,7 @@ def _cuda_step_sphere(
     g_y,
     g_z,
     phases,
-    rng_states,
+    seed,
     t,
     step_l,
     dt,
@@ -721,8 +741,8 @@ def _cuda_step_sphere(
     thread_id = cuda.grid(1)
     if thread_id >= positions.shape[0]:
         return
-    step = cuda.local.array(3, numba.float64)
-    _cuda_random_step(step, rng_states, thread_id)
+    step = cuda.local.array(3, float64)
+    _cuda_random_step(step, seed, thread_id, t)
     r0 = positions[thread_id, :]
     iter_idx = 0
     check_intersection = True
@@ -730,7 +750,7 @@ def _cuda_step_sphere(
         iter_idx += 1
         d = _cuda_line_sphere_intersection(r0, step, radius)
         if d > 0 and d < step_l:
-            normal = cuda.local.array(3, numba.float64)
+            normal = cuda.local.array(3, float64)
             for i in range(3):
                 normal[i] = -(r0[i] + d * step[i])
             _cuda_normalize_vector(normal)
@@ -762,7 +782,7 @@ def _cuda_step_cylinder(
     g_y,
     g_z,
     phases,
-    rng_states,
+    seed,
     t,
     step_l,
     dt,
@@ -777,8 +797,8 @@ def _cuda_step_cylinder(
     thread_id = cuda.grid(1)
     if thread_id >= positions.shape[0]:
         return
-    step = cuda.local.array(3, numba.float64)
-    _cuda_random_step(step, rng_states, thread_id)
+    step = cuda.local.array(3, float64)
+    _cuda_random_step(step, seed, thread_id, t)
     r0 = positions[thread_id, :]
     _cuda_mat_mul(R, r0)  # Move to cylinder frame
     iter_idx = 0
@@ -787,7 +807,7 @@ def _cuda_step_cylinder(
         iter_idx += 1
         d = _cuda_line_circle_intersection(r0[1:3], step[1:3], radius)
         if d > 0 and d < step_l:
-            normal = cuda.local.array(3, numba.float64)
+            normal = cuda.local.array(3, float64)
             normal[0] = 0
             for i in range(1, 3):
                 normal[i] = -(r0[i] + d * step[i])
@@ -822,7 +842,7 @@ def _cuda_step_ellipsoid(
     g_y,
     g_z,
     phases,
-    rng_states,
+    seed,
     t,
     step_l,
     dt,
@@ -837,8 +857,8 @@ def _cuda_step_ellipsoid(
     thread_id = cuda.grid(1)
     if thread_id >= positions.shape[0]:
         return
-    step = cuda.local.array(3, numba.float64)
-    _cuda_random_step(step, rng_states, thread_id)
+    step = cuda.local.array(3, float64)
+    _cuda_random_step(step, seed, thread_id, t)
     r0 = positions[thread_id, :]
     _cuda_mat_mul(R, r0)  # Move to ellipsoid frame
     iter_idx = 0
@@ -847,7 +867,7 @@ def _cuda_step_ellipsoid(
         iter_idx += 1
         d = _cuda_line_ellipsoid_intersection(r0, step, semiaxes)
         if d > 0 and d < step_l:
-            normal = cuda.local.array(3, numba.float64)
+            normal = cuda.local.array(3, float64)
             for i in range(3):
                 normal[i] = -(r0[i] + d * step[i]) / semiaxes[i] ** 2
             _cuda_normalize_vector(normal)
@@ -881,7 +901,7 @@ def _cuda_step_mesh(
     g_y,
     g_z,
     phases,
-    rng_states,
+    seed,
     t,
     step_l,
     dt,
@@ -905,17 +925,17 @@ def _cuda_step_mesh(
         return
 
     # Allocate memory
-    step = cuda.local.array(3, numba.float64)
-    lls = cuda.local.array(3, numba.int64)
-    uls = cuda.local.array(3, numba.int64)
-    triangle = cuda.local.array((3, 3), numba.float64)
-    normal = cuda.local.array(3, numba.float64)
-    shifts = cuda.local.array(3, numba.float64)
-    temp_r0 = cuda.local.array(3, numba.float64)
+    step = cuda.local.array(3, float64)
+    lls = cuda.local.array(3, int64)
+    uls = cuda.local.array(3, int64)
+    triangle = cuda.local.array((3, 3), float64)
+    normal = cuda.local.array(3, float64)
+    shifts = cuda.local.array(3, float64)
+    temp_r0 = cuda.local.array(3, float64)
 
     # Get position and generate step
     r0 = positions[thread_id, :]
-    _cuda_random_step(step, rng_states, thread_id)
+    _cuda_random_step(step, seed, thread_id, t)
 
     # Check for intersection, reflect step, and repeat until no intersection
     check_intersection = True
@@ -981,15 +1001,14 @@ def _cuda_step_mesh(
         # Check if step intersects with the closest triangle
         if min_d > step_l:
             check_intersection = False
-        elif perm_prob < xoroshiro128p_uniform_float64(rng_states, thread_id):
-            _cuda_get_triangle(closest_triangle_index, vertices, faces, triangle)
-            _cuda_triangle_normal(triangle, normal)
-            _cuda_reflection(r0, step, min_d, normal, epsilon)
-            step_l -= min_d
         else:
             _cuda_get_triangle(closest_triangle_index, vertices, faces, triangle)
             _cuda_triangle_normal(triangle, normal)
-            _cuda_crossing(r0, step, min_d, normal, epsilon)
+            a, b, _, _ = _philox(thread_id, t, iter_idx, 0, seed)
+            if perm_prob < _uniform(a, b):
+                _cuda_reflection(r0, step, min_d, normal, epsilon)
+            else:
+                _cuda_crossing(r0, step, min_d, normal, epsilon)
             step_l -= min_d
 
     if iter_idx >= max_iter:
@@ -1108,17 +1127,11 @@ def simulation(
         Simulated signals.
     """
 
-    # Confirm that Numba detects the GPU wihtout printing it
-    with open(os.devnull, "w") as f, contextlib.redirect_stdout(f):
-        try:
-            cuda.detect()
-        except Exception:
-            raise Exception(
-                "Numba was unable to detect a CUDA GPU. To run the simulation,"
-                + " check that the requirements are met and CUDA installation"
-                + " path is correctly set up: "
-                + "https://numba.pydata.org/numba-doc/dev/cuda/overview.html"
-            )
+    if not cuda.is_available():
+        raise RuntimeError(
+            "No CUDA GPU was found. See "
+            "https://disimpy.readthedocs.io/en/latest/installation.html."
+        )
 
     # Validate input
     if not isinstance(n_walkers, int) or n_walkers <= 0:
@@ -1164,7 +1177,6 @@ def simulation(
     # Set seed and create PRNG states
     np.random.seed(seed)
     _set_seed(seed)
-    rng_states = create_xoroshiro128p_states(gs * bs, seed=seed, stream=stream)
 
     # Move arrays to the GPU
     d_g_x = cuda.to_device(np.ascontiguousarray(gradient[:, :, 0]), stream=stream)
@@ -1197,7 +1209,7 @@ def simulation(
                 d_g_y,
                 d_g_z,
                 d_phases,
-                rng_states,
+                seed,
                 t,
                 step_l,
                 dt,
@@ -1231,7 +1243,7 @@ def simulation(
                 d_g_y,
                 d_g_z,
                 d_phases,
-                rng_states,
+                seed,
                 t,
                 step_l,
                 dt,
@@ -1265,7 +1277,7 @@ def simulation(
                 d_g_y,
                 d_g_z,
                 d_phases,
-                rng_states,
+                seed,
                 t,
                 step_l,
                 dt,
@@ -1304,7 +1316,7 @@ def simulation(
                 d_g_y,
                 d_g_z,
                 d_phases,
-                rng_states,
+                seed,
                 t,
                 step_l,
                 dt,
@@ -1364,7 +1376,7 @@ def simulation(
                 d_g_y,
                 d_g_z,
                 d_phases,
-                rng_states,
+                seed,
                 t,
                 step_l,
                 dt,

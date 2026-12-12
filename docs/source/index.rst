@@ -10,4 +10,5 @@
    reference
    contributing
    publications
+   release_notes
    View on GitHub <https://github.com/kerkelae/disimpy>

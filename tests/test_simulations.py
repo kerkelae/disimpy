@@ -494,6 +494,34 @@ def test__fill_mesh():
     return
 
 
+def test__fill_mesh_many_intersections():
+    # A ray from a point in one of the first slabs crosses more than 1000
+    # triangles
+    n_slabs = 600
+    width = 1e-8
+    vertices, faces = [], []
+    for k in range(n_slabs):
+        v, f = substrates._aabb_to_mesh(
+            np.array([2 * k * width, 0, 0]), np.array([(2 * k + 1) * width, 1e-6, 1e-6])
+        )
+        faces.append(f + 8 * k)
+        vertices.append(v)
+    substrate = substrates.mesh(
+        np.vstack(vertices),
+        np.vstack(faces),
+        periodic=True,
+        padding=np.array([width / 2, 0, 0]),
+        n_sv=np.array([20, 1, 1]),
+        quiet=True,
+    )
+    n = int(1e4)
+    x = simulations._fill_mesh(n, substrate, True, seed=SEED)[:, 0] - width / 2
+    npt.assert_equal(np.all(x % (2 * width) < width), True)
+    npt.assert_allclose(np.mean(x < 2 * width * n_slabs / 6), 1 / 6, atol=0.02)
+    x = simulations._fill_mesh(n, substrate, False, seed=SEED)[:, 0] - width / 2
+    npt.assert_equal(np.all((x % (2 * width) > width) | (x < 0)), True)
+
+
 def example_gradient():
     T = 80e-3
     gradient = np.zeros((1, 100, 3))

@@ -17,7 +17,6 @@ def test_free():
     substrate = substrates.free()
     npt.assert_equal(isinstance(substrate, substrates._Substrate), True)
     npt.assert_equal(substrate.type, "free")
-    return
 
 
 def test_sphere():
@@ -136,7 +135,6 @@ def test__cross_product():
         a = np.random.random(3) - 0.5
         b = np.random.random(3) - 0.5
         npt.assert_almost_equal(substrates._cross_product(a, b), np.cross(a, b))
-    return
 
 
 def test__dot_product():
@@ -145,7 +143,6 @@ def test__dot_product():
         a = np.random.random(3) - 0.5
         b = np.random.random(3) - 0.5
         npt.assert_almost_equal(substrates._dot_product(a, b), np.dot(a, b))
-    return
 
 
 def test__triangle_box_overlap():
@@ -169,7 +166,6 @@ def test__triangle_box_overlap():
         ]
     )
     npt.assert_equal(substrates._triangle_box_overlap(triangle, box), True)
-    return
 
 
 def test__interval_sv_overlap_1d():
@@ -179,7 +175,6 @@ def test__interval_sv_overlap_1d():
     npt.assert_equal(substrates._interval_sv_overlap(xs, 9.5, 1.5), (1, 10))
     npt.assert_equal(substrates._interval_sv_overlap(xs, -1.1, 0.5), (0, 1))
     npt.assert_equal(substrates._interval_sv_overlap(xs, 9.5, 11.5), (9, 10))
-    return
 
 
 def test__triangle_aabb():
@@ -188,7 +183,6 @@ def test__triangle_aabb():
         substrates._triangle_aabb(triangle),
         np.vstack((np.min(triangle, axis=0), np.max(triangle, axis=0))),
     )
-    return
 
 
 def test__box_subvoxel_overlap():
@@ -198,7 +192,6 @@ def test__box_subvoxel_overlap():
     box = np.array([[2.5, 5.0, 2.2], [9.2, 9.5, 20]])
     subvoxels = np.array([[2, 5], [5, 10], [2, 20]])
     npt.assert_equal(substrates._box_subvoxel_overlap(box, xs, ys, zs), subvoxels)
-    return
 
 
 def test__mesh_space_subdivision():
@@ -218,7 +211,6 @@ def test__mesh_space_subdivision():
     npt.assert_almost_equal(triangle_indices, desired_triangle_indices)
     desired_subvoxel_indices = np.load(DATA / "desired_subvoxel_indices.npy")
     npt.assert_almost_equal(subvoxel_indices, desired_subvoxel_indices)
-    return
 
 
 def test__aabb_to_mesh():
@@ -252,4 +244,3 @@ def test__aabb_to_mesh():
         ]
     )
     npt.assert_equal(substrates._aabb_to_mesh(box[0], box[1]), (vertices, faces))
-    return

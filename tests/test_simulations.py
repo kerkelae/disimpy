@@ -25,7 +25,6 @@ def test__cuda_dot_product():
         if thread_id >= a.shape[0]:
             return
         dp[thread_id] = simulations._cuda_dot_product(a[thread_id, :], b[thread_id, :])
-        return
 
     np.random.seed(SEED)
     for _ in range(100):
@@ -36,7 +35,6 @@ def test__cuda_dot_product():
         test_kernel[1, 128, stream](a, b, dp)
         stream.synchronize()
         npt.assert_almost_equal(dp[0], np.dot(a[0], b[0]))
-    return
 
 
 def test__cuda_cross_product():
@@ -48,7 +46,6 @@ def test__cuda_cross_product():
         simulations._cuda_cross_product(
             a[thread_id, :], b[thread_id, :], cp[thread_id, :]
         )
-        return
 
     np.random.seed(SEED)
     for _ in range(100):
@@ -59,17 +56,15 @@ def test__cuda_cross_product():
         test_kernel[1, 128, stream](a, b, cp)
         stream.synchronize()
         npt.assert_almost_equal(cp[0], np.cross(a[0], b[0]))
-    return
 
 
-def test__cuda_normalize_vector():
+def test__cuda_normalise_vector():
     @cuda.jit()
     def test_kernel(a):
         thread_id = cuda.grid(1)
         if thread_id >= a.shape[0]:
             return
-        simulations._cuda_normalize_vector(a[thread_id, :])
-        return
+        simulations._cuda_normalise_vector(a[thread_id, :])
 
     np.random.seed(SEED)
     for _ in range(100):
@@ -79,7 +74,6 @@ def test__cuda_normalize_vector():
         test_kernel[1, 128, stream](a)
         stream.synchronize()
         npt.assert_almost_equal(a, desired_a)
-    return
 
 
 def test__cuda_triangle_normal():
@@ -89,7 +83,6 @@ def test__cuda_triangle_normal():
         if thread_id >= triangle.shape[0]:
             return
         simulations._cuda_triangle_normal(triangle[thread_id, :], normal[thread_id, :])
-        return
 
     np.random.seed(SEED)
     for _ in range(100):
@@ -104,7 +97,6 @@ def test__cuda_triangle_normal():
         test_kernel[1, 128, stream](triangle, normal)
         stream.synchronize()
         npt.assert_almost_equal(normal, desired)
-    return
 
 
 def test__philox():
@@ -188,7 +180,6 @@ def test__cuda_mat_mul():
         if thread_id >= a.shape[0]:
             return
         simulations._cuda_mat_mul(R, a[thread_id, :])
-        return
 
     for _ in range(100):
         v = (np.random.random(3) - 0.5)[np.newaxis, :]
@@ -198,7 +189,6 @@ def test__cuda_mat_mul():
         test_kernel[1, 256, stream](R, v)
         stream.synchronize()
         npt.assert_almost_equal(v[0], desired_v)
-    return
 
 
 def test__cuda_line_circle_intersection():
@@ -210,7 +200,6 @@ def test__cuda_line_circle_intersection():
         d[thread_id] = simulations._cuda_line_circle_intersection(
             r0[thread_id, :], step, radius
         )
-        return
 
     d = np.zeros(1)
     r0 = np.array([-0.1, -0.1])[np.newaxis, :]
@@ -221,7 +210,6 @@ def test__cuda_line_circle_intersection():
     test_kernel[1, 256, stream](d, r0, step, radius)
     stream.synchronize()
     npt.assert_almost_equal(d[0], 1.1414213562373097)
-    return
 
 
 def test__cuda_line_sphere_intersection():
@@ -233,7 +221,6 @@ def test__cuda_line_sphere_intersection():
         d[thread_id] = simulations._cuda_line_sphere_intersection(
             r0[thread_id, :], step, radius
         )
-        return
 
     d = np.zeros(1)
     r0 = np.array([-0.1, -0.1, 0])[np.newaxis, :]
@@ -244,7 +231,6 @@ def test__cuda_line_sphere_intersection():
     test_kernel[1, 256, stream](d, r0, step, radius)
     stream.synchronize()
     npt.assert_almost_equal(d[0], 1.1414213562373097)
-    return
 
 
 def test__cuda_line_ellipsoid_intersection():
@@ -256,7 +242,6 @@ def test__cuda_line_ellipsoid_intersection():
         d[thread_id] = simulations._cuda_line_ellipsoid_intersection(
             r0[thread_id, :], step, semiaxes
         )
-        return
 
     d = np.zeros(1)
     r0 = np.array([-0.1, -0.1, 0])[np.newaxis, :]
@@ -267,7 +252,6 @@ def test__cuda_line_ellipsoid_intersection():
     test_kernel[1, 256, stream](d, r0, step, semiaxes)
     stream.synchronize()
     npt.assert_almost_equal(d[0], 1.1414213562373097)
-    return
 
 
 def test__cuda_ray_triangle_intersection_check():
@@ -279,7 +263,6 @@ def test__cuda_ray_triangle_intersection_check():
         ds[thread_id, 0] = simulations._cuda_ray_triangle_intersection_check(
             triangle, r0s[thread_id, :], steps[thread_id, :]
         )
-        return
 
     triangle = np.array([[2.0, 0, 0], [0, 2.0, 0], [0.0, 0, 0]])
     r0s = np.array(
@@ -299,7 +282,6 @@ def test__cuda_ray_triangle_intersection_check():
     test_kernel[1, 256, stream](ds, triangle, r0s, steps)
     stream.synchronize()
     npt.assert_almost_equal(ds, np.array([[1, -1, 10, np.nan, np.nan]]).T)
-    return
 
 
 def test__cuda_reflection():
@@ -315,7 +297,6 @@ def test__cuda_reflection():
             normal[thread_id, :],
             epsilon,
         )
-        return
 
     r0 = np.array([0.0, 0.0, 0.0])[np.newaxis, :]
     step = np.array([0.0, 0.0, 1.0])[np.newaxis, :]
@@ -349,7 +330,6 @@ def test__cuda_reflection():
             normal = cuda.local.array(3, float64)
             simulations._cuda_triangle_normal(triangle, normal)
             simulations._cuda_reflection(r0, step, d, normal, epsilon)
-        return
 
     triangle = np.zeros((3, 3))
     triangle[1, 0] = 1
@@ -365,7 +345,6 @@ def test__cuda_reflection():
     stream.synchronize()
     npt.assert_almost_equal(step, np.array([[0.0, 0.0, 1.0]]))
     npt.assert_almost_equal(r0, np.array([[0.0, 0.0, epsilon]]))
-    return
 
 
 def test__cuda_crossing():
@@ -383,7 +362,6 @@ def test__cuda_crossing():
             normal = cuda.local.array(3, float64)
             simulations._cuda_triangle_normal(triangle, normal)
             simulations._cuda_crossing(r0, step, d, normal, epsilon)
-        return
 
     triangle = np.zeros((1, 3, 3))
     triangle[:, 0, 2] = 1
@@ -399,7 +377,6 @@ def test__cuda_crossing():
     test_kernel[1, 128, stream](triangle, r0, step, step_l, epsilon)
     stream.synchronize()
     npt.assert_almost_equal(r0, np.array([[0.0, 0, 1 + epsilon]]))
-    return
 
 
 def test__fill_circle():
@@ -410,7 +387,6 @@ def test__fill_circle():
     npt.assert_almost_equal(np.mean(points, axis=0), 0)
     _, p = kstest((points.ravel() + radius) / radius, "uniform")
     npt.assert_almost_equal(p, 0)
-    return
 
 
 def test__fill_sphere():
@@ -421,7 +397,6 @@ def test__fill_sphere():
     npt.assert_almost_equal(np.mean(points, axis=0), 0)
     _, p = kstest((points.ravel() + radius) / radius, "uniform")
     npt.assert_almost_equal(p, 0)
-    return
 
 
 def test__fill_ellipsoid():
@@ -437,7 +412,6 @@ def test__fill_ellipsoid():
     for i, r in enumerate([a, b, c]):
         _, p = kstest((points[:, i].ravel() + r) / r, "uniform")
         npt.assert_almost_equal(p, 0)
-    return
 
 
 def test__initial_positions_cylinder():
@@ -450,7 +424,6 @@ def test__initial_positions_cylinder():
     R_inv = np.linalg.inv(R)
     npt.assert_almost_equal(pos[:, 1], np.zeros(N))
     npt.assert_almost_equal(np.matmul(R_inv, pos.T)[0], np.zeros(N))
-    return
 
 
 def test__initial_positions_ellipsoid():
@@ -464,7 +437,6 @@ def test__initial_positions_ellipsoid():
     R_inv = np.linalg.inv(R)
     npt.assert_almost_equal(pos[:, 2], np.zeros(N))
     npt.assert_almost_equal(np.matmul(R_inv, pos.T)[2], np.zeros(N))
-    return
 
 
 def test__fill_mesh():
@@ -492,7 +464,6 @@ def test__fill_mesh():
                 points -= r + padding
                 npt.assert_equal(np.min(np.linalg.norm(points, axis=1)) > 0.9 * r, True)
                 npt.assert_almost_equal(np.mean(points, axis=0), np.zeros(3))
-    return
 
 
 def test__fill_mesh_many_intersections():
@@ -737,7 +708,6 @@ def test_free_diffusion(tmp_path):
     trajectories = trajectories.reshape((n_t, n_s, 3))
     npt.assert_equal(np.prod(trajectories[0, :, :] == 0), 1)
     npt.assert_almost_equal(np.mean(trajectories[-1], axis=0), 0, 5)
-    return
 
 
 def test_cylinder_diffusion(tmp_path):
@@ -830,8 +800,6 @@ def test_cylinder_diffusion(tmp_path):
     )
     npt.assert_almost_equal(signals_3 / n_s, np.exp(-bs * diffusivity), 2)
 
-    return
-
 
 def test_sphere_diffusion(tmp_path):
 
@@ -893,7 +861,6 @@ def test_sphere_diffusion(tmp_path):
     )
     misst_signals = np.loadtxt(misst_signals_path)
     npt.assert_almost_equal(signals / n_s, misst_signals, 2)
-    return
 
 
 def test_ellipsoid_diffusion(tmp_path):
@@ -922,7 +889,6 @@ def test_ellipsoid_diffusion(tmp_path):
         n_s, diffusivity, gradient, dt, substrate, seed=SEED
     )
     npt.assert_almost_equal(signals, signals_sphere)
-    return
 
 
 def test_mesh_diffusion():
@@ -1056,4 +1022,3 @@ def test_mesh_diffusion():
         )
         npt.assert_equal(np.all(np.max(pos, axis=0) < substrate.voxel_size), True)
         npt.assert_equal(np.all(np.min(pos, axis=0) > 0), True)
-    return

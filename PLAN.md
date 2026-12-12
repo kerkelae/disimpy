@@ -275,6 +275,10 @@ Each fix has a test that fails before the fix.
     the simulation loop and the phase update; unused imports; `int32` and
     `int` indices.
   - Typos: arrray, whos whose, fnd, wihtout, Moller.
+  - Evidence (code): removed the second `_aabb_to_mesh` and 64 bare `return`
+    statements; `int64` indices; `_cuda_normalise_vector`. The test data
+    names use underscores since #44. The CPU dot and cross products stay
+    until the mesh subdivision rewrite in Phase 4.
   - Files: hyphens and underscores in test data names.
 
 Gate: all tests pass on the GPU, and CI passes.

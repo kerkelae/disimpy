@@ -130,7 +130,6 @@ def show_traj(traj_file):
     ax.ticklabel_format(style="sci", scilimits=(0, 0))
     fig.tight_layout()
     plt.show()
-    return
 
 
 def show_mesh(substrate, seed=123):
@@ -166,4 +165,3 @@ def show_mesh(substrate, seed=123):
     ax.ticklabel_format(style="sci", scilimits=(0, 0))
     fig.tight_layout()
     plt.show()
-    return

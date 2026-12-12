@@ -1,7 +1,6 @@
 """Create substrate objects. A substrate object stores the simulated
 microstructure."""
 
-import numba
 import numpy as np
 
 from . import utils
@@ -223,172 +222,102 @@ def mesh(
     return substrate
 
 
-@numba.jit(nopython=True)
-def _cross_product(a, b):
-    """Return the cross product of two vectors of length 3."""
-    c = np.zeros(3)
-    c[0] = a[1] * b[2] - a[2] * b[1]
-    c[1] = a[2] * b[0] - a[0] * b[2]
-    c[2] = a[0] * b[1] - a[1] * b[0]
-    return c
+def _triangle_box_overlap(triangles, boxes):
+    """Return a mask of the triangles that overlap the boxes (Akenine-Möller)."""
 
+    # Move the boxes and the triangles so that the centres of the boxes are at
+    # the origin
+    c = (boxes[:, 0] + boxes[:, 1]) / 2
+    h = np.abs(boxes[:, 1] - boxes[:, 0]) / 2
+    v = triangles - c[:, np.newaxis]
 
-@numba.jit(nopython=True)
-def _dot_product(a, b):
-    """Return the dot product of two vectors of length 3."""
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+    # Test the bounding boxes of the triangles against the boxes
+    separated = np.all(v.min(axis=1) > h, axis=1) | np.all(v.max(axis=1) < -h, axis=1)
 
-
-@numba.jit(nopython=True)
-def _triangle_box_overlap(triangle, box):
-    """Return True if a triangle overlaps a box (Akenine-Möller)."""
-
-    # Move the box and triangle so that the box's centre is at the origin
-    c = np.array([np.mean(box[:, i]) for i in range(3)])
-    h = np.abs(box[1] - box[0]) / 2
-    v = triangle - c
-    e = np.eye(3)
-
-    # Test the triangle AABB against the box
-    box_aabb = np.array(
-        [[np.min(v[:, i]) for i in range(3)], [np.max(v[:, i]) for i in range(3)]]
-    )
-    if np.all(box_aabb[0] > h) or np.all(box_aabb[1] < -h):
-        return False
-
-    # Test the plane in which the triangle is against the box
-    f = np.array(
+    # Test the planes of the triangles against the boxes
+    f = v[:, [1, 2, 0]] - v
+    normal = np.cross(f[:, 0], f[:, 1])
+    signs = np.array(
         [
-            [v[1, 0] - v[0, 0], v[1, 1] - v[0, 1], v[1, 2] - v[0, 2]],
-            [v[2, 0] - v[1, 0], v[2, 1] - v[1, 1], v[2, 2] - v[1, 2]],
-            [v[0, 0] - v[2, 0], v[0, 1] - v[2, 1], v[0, 2] - v[2, 2]],
+            [1, 1, 1],
+            [-1, -1, -1],
+            [-1, 1, 1],
+            [1, -1, -1],
+            [1, -1, 1],
+            [-1, 1, -1],
+            [1, 1, -1],
+            [-1, -1, 1],
         ]
     )
-    normal = _cross_product(f[0], f[1])
-    corners = np.array(
-        [
-            [h[0], h[1], h[2]],
-            [-h[0], -h[1], -h[2]],
-            [-h[0], h[1], h[2]],
-            [h[0], -h[1], -h[2]],
-            [h[0], -h[1], h[2]],
-            [-h[0], h[1], -h[2]],
-            [h[0], h[1], -h[2]],
-            [-h[0], -h[1], h[2]],
-        ]
+    dp = np.sum(
+        normal[:, np.newaxis] * (v[:, np.newaxis, 0] - signs * h[:, np.newaxis]),
+        axis=2,
     )
-    in_plane = False
-    behind = np.zeros(8, dtype=numba.boolean)
-    for i, point in enumerate(corners):
-        dp = _dot_product(normal, v[0] - point)
-        if dp == 0:
-            in_plane = True
-        else:
-            behind[i] = _dot_product(normal, v[0] - point) > 0
-    if not in_plane and (np.all(behind) or np.all(~behind)):
-        return False
+    behind = dp > 0
+    separated |= np.all(dp != 0, axis=1) & (
+        np.all(behind, axis=1) | ~np.any(behind, axis=1)
+    )
 
-    # Test the triangle against the box
-    p = np.zeros(3)
+    # Test the cross products of the box edges and the triangle edges
     for i in range(3):
         for j in range(3):
-            a = _cross_product(e[i], f[j])
-            r = _dot_product(h, np.abs(a))
-            for k in range(3):
-                p[k] = _dot_product(a, v[k])
-            if np.min(p) > r or np.max(p) < -r:
-                return False
-    return True
-
-
-@numba.jit(nopython=True)
-def _interval_sv_overlap(xs, x1, x2):
-    """Return the subvoxel index range that overlaps [x1, x2]."""
-    xmin = min(x1, x2)
-    xmax = max(x1, x2)
-    if xmin <= xs[0]:
-        ll = 0
-    elif xmin >= xs[-1]:
-        ll = len(xs) - 1
-    else:
-        ll = 0
-        for i, x in enumerate(xs):
-            if x > xmin:
-                ll = i - 1
-                break
-    if xmax >= xs[-1]:
-        ul = len(xs) - 1
-    elif xmax <= xs[0]:
-        ul = 0
-    else:
-        ul = len(xs) - 1
-        for i, x in enumerate(xs):
-            if not x < xmax:
-                ul = i
-                break
-    if ll != ul:
-        return ll, ul
-    else:
-        if ll != len(xs) - 1:
-            return ll, ul + 1
-        else:
-            return ll - 1, ul
-
-
-@numba.jit(nopython=True)
-def _triangle_aabb(triangle):
-    """Return the axis-aligned bounding box of a triangle."""
-    aabb = np.zeros((2, 3))
-    for i in range(3):
-        aabb[0, i] = np.min(triangle[:, i])
-        aabb[1, i] = np.max(triangle[:, i])
-    return aabb
-
-
-@numba.jit(nopython=True)
-def _box_subvoxel_overlap(box, xs, ys, zs):
-    """Return the subvoxel index ranges that a box overlaps."""
-    subvoxels = np.zeros((3, 2), dtype=np.int64)
-    for i, a in enumerate([xs, ys, zs]):
-        subvoxels[i] = _interval_sv_overlap(a, box[0, i], box[1, i])
-    return subvoxels
+            a = np.cross(np.eye(3)[i], f[:, j])
+            r = np.sum(h * np.abs(a), axis=1)
+            p = np.sum(a[:, np.newaxis] * v, axis=2)
+            separated |= (p.min(axis=1) > r) | (p.max(axis=1) < -r)
+    return ~separated
 
 
 def _mesh_space_subdivision(vertices, faces, voxel_size, n_sv):
     """Return the subvoxel boundaries and the triangles of each subvoxel."""
+    edges = [np.linspace(0, voxel_size[i], n_sv[i] + 1) for i in range(3)]
+    sv_triangles = []
+    sv_indices = []
+    for start in range(0, len(faces), 2**16):
+        triangles = vertices[faces[start : start + 2**16]]
 
-    # Define the subvoxel boundaries
-    xs = np.linspace(0, voxel_size[0], n_sv[0] + 1)
-    ys = np.linspace(0, voxel_size[1], n_sv[1] + 1)
-    zs = np.linspace(0, voxel_size[2], n_sv[2] + 1)
-    relevant_triangles = [[] for _ in range(np.prod(n_sv))]
+        # Find the subvoxels that the bounding box of each triangle overlaps
+        lls = np.zeros((len(triangles), 3), dtype=np.int64)
+        uls = np.zeros((len(triangles), 3), dtype=np.int64)
+        for i in range(3):
+            ll = np.searchsorted(edges[i], triangles[:, :, i].min(axis=1), "right")
+            ul = np.searchsorted(edges[i], triangles[:, :, i].max(axis=1), "left")
+            ll = np.clip(ll - 1, 0, n_sv[i])
+            ul = np.clip(ul, 0, n_sv[i])
+            flat = ll == ul  # Use one subvoxel for a flat bounding box
+            ul[flat & (ll < n_sv[i])] += 1
+            ll[flat & (ll == n_sv[i])] -= 1
+            lls[:, i] = ll
+            uls[:, i] = ul
 
-    # Loop over the triangles
-    for i, idx in enumerate(faces):
-        triangle = vertices[idx]
-        subvoxels = _box_subvoxel_overlap(_triangle_aabb(triangle), xs, ys, zs)
-        for x in range(subvoxels[0, 0], subvoxels[0, 1]):
-            for y in range(subvoxels[1, 0], subvoxels[1, 1]):
-                for z in range(subvoxels[2, 0], subvoxels[2, 1]):
-                    box = np.array(
-                        [[xs[x], ys[y], zs[z]], [xs[x + 1], ys[y + 1], zs[z + 1]]]
-                    )
-                    if _triangle_box_overlap(triangle, box):
-                        subvoxel = x * n_sv[1] * n_sv[2] + y * n_sv[2] + z
-                        relevant_triangles[subvoxel].append(i)
+        # Test each triangle against each subvoxel in its bounding box
+        n = uls - lls
+        counts = np.prod(n, axis=1)
+        triangle = np.repeat(np.arange(len(triangles)), counts)
+        k = np.arange(np.sum(counts)) - np.repeat(np.cumsum(counts) - counts, counts)
+        n = n[triangle]
+        x = lls[triangle, 0] + k // (n[:, 1] * n[:, 2])
+        y = lls[triangle, 1] + k // n[:, 2] % n[:, 1]
+        z = lls[triangle, 2] + k % n[:, 2]
+        boxes = np.stack(
+            (
+                np.stack((edges[0][x], edges[1][y], edges[2][z]), axis=1),
+                np.stack((edges[0][x + 1], edges[1][y + 1], edges[2][z + 1]), axis=1),
+            ),
+            axis=1,
+        )
+        overlap = _triangle_box_overlap(triangles[triangle], boxes)
+        sv_triangles.append(start + triangle[overlap])
+        sv_indices.append((x * n_sv[1] * n_sv[2] + y * n_sv[2] + z)[overlap])
 
-    # Make the final arrays
-    triangle_indices = []
-    subvoxel_indices = np.zeros((len(relevant_triangles), 2))
-    counter = 0
-    for i, triangles in enumerate(relevant_triangles):
-        triangle_indices += triangles
-        subvoxel_indices[i, 0] = counter
-        subvoxel_indices[i, 1] = counter + len(triangles)
-        counter += len(triangles)
-    triangle_indices = np.array(triangle_indices, dtype=np.int64)
-    subvoxel_indices = subvoxel_indices.astype(np.int64)
-    return xs, ys, zs, triangle_indices, subvoxel_indices
+    # Sort the triangles by subvoxel
+    sv_triangles = np.concatenate(sv_triangles)
+    sv_indices = np.concatenate(sv_indices)
+    order = np.argsort(sv_indices, kind="stable")
+    triangle_indices = sv_triangles[order].astype(np.int64)
+    ends = np.cumsum(np.bincount(sv_indices, minlength=np.prod(n_sv)))
+    subvoxel_indices = np.stack((ends - np.diff(ends, prepend=0), ends), axis=1)
+    return *edges, triangle_indices, subvoxel_indices.astype(np.int64)
 
 
 def _aabb_to_mesh(a, b):

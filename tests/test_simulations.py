@@ -6,6 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import numpy.testing as npt
+import pytest
 from numba_cuda_mlir import cuda
 from numba_cuda_mlir.cuda import float64
 from scipy.stats import kstest
@@ -578,6 +579,31 @@ def test_mesh_walkers_on_voxel_boundaries():
     substrate.init_pos = np.full((n, 3), -1e-6)
     with npt.assert_raises(ValueError):
         simulations.simulation(n, 2e-9, gradient, dt, substrate, quiet=True, seed=SEED)
+
+
+def test_iteration_limit():
+    # The walkers that exceed `max_iter` have NaN signals and are not in the sum
+    gradient = np.zeros((2, 3, 3))
+    gradient[0, 1, 0] = 0.1
+    gradient[1, 1, 1] = 0.3
+    args = dict(
+        n_walkers=int(1e4),
+        diffusivity=2e-9,
+        gradient=gradient,
+        dt=8e-4,
+        substrate=substrates.sphere(1e-5),
+        max_iter=2,
+        quiet=True,
+        seed=SEED,
+    )
+    with pytest.warns(RuntimeWarning, match="Maximum number of iterations"):
+        signals = simulations.simulation(**args, all_signals=True)
+    exceeded = np.isnan(signals[0])
+    npt.assert_equal(np.isnan(signals[1]), exceeded)
+    npt.assert_equal(0 < np.sum(exceeded) < args["n_walkers"], True)
+    with pytest.warns(RuntimeWarning, match="Maximum number of iterations"):
+        signal_sums = simulations.simulation(**args)
+    npt.assert_allclose(signal_sums, np.nansum(signals, axis=1), rtol=1e-12)
 
 
 def test_seed():

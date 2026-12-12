@@ -316,7 +316,16 @@ check.
 - [ ] Precompute the triangle data that the collision test uses.
 - [ ] Sample the initial positions on the GPU.
 - [ ] Write the trajectories in chunks to the `.npy` file.
-- [ ] Remove the host transfers that are not necessary.
+- [x] Remove the host transfers that are not necessary.
+  - Evidence: the kernel calculates the phases at time point 0, so the host
+    does not calculate or upload the initial phases. A GPU kernel calculates
+    the signals and their partial sums in a fixed order, so the host copies
+    only the partial sums, or the signals if `all_signals` is True. The
+    benchmark signals change by at most 3.3e-16 (summation order). The time
+    per walker step goes from 3.80 ns to 2.20 ns (free, 10^6 walkers), from
+    4.94 ns to 3.48 ns (cylinder, 10^6 walkers), and from 11.8 ns to 9.47 ns
+    (neuron mesh, 10^5 walkers). New test of the walkers that exceed
+    `max_iter`.
 
 Gate: the benchmarks show the gains, and all GPU tests pass.
 

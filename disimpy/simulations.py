@@ -438,22 +438,17 @@ _N_BUFFER = 16
 
 
 @cuda.jit(device=True)
-def _cuda_update_phases(phases, gradient, active, buffer, walker, t0, t1, dt):
-    """Add the phases at time points `t0` to `t1 - 1` (trapezoidal rule)."""
+def _cuda_update_phases(phases, gradient, active, buffer, walker, t0, t1):
+    """Add the phases at time points `t0` to `t1 - 1`. `gradient` contains the
+    weights of the trapezoidal rule and the factor gamma * dt."""
     for m in range(gradient.shape[0]):
         phase = phases[m, walker] if t0 > 0 else 0.0
         for t in range(t0, t1):
             if active[t]:
-                w = 0.5 if t == 0 or t == gradient.shape[1] - 1 else 1.0
                 phase += (
-                    w
-                    * GAMMA
-                    * dt
-                    * (
-                        (gradient[m, t, 0] * buffer[t - t0, 0])
-                        + (gradient[m, t, 1] * buffer[t - t0, 1])
-                        + (gradient[m, t, 2] * buffer[t - t0, 2])
-                    )
+                    gradient[m, t, 0] * buffer[t - t0, 0]
+                    + gradient[m, t, 1] * buffer[t - t0, 1]
+                    + gradient[m, t, 2] * buffer[t - t0, 2]
                 )
         phases[m, walker] = phase
 
@@ -473,7 +468,6 @@ def _kernel(step_function):
         t0,
         t1,
         step_l,
-        dt,
         args,
     ):
         """Move the walkers to time points `t0` to `t1 - 1`. Write the positions
@@ -497,7 +491,7 @@ def _kernel(step_function):
                     buffer[t - c0, i] = r0[i]
                     if trajectories.shape[0] > 0:
                         trajectories[t - t0, walker, i] = r0[i]
-            _cuda_update_phases(phases, gradient, active, buffer, walker, c0, c1, dt)
+            _cuda_update_phases(phases, gradient, active, buffer, walker, c0, c1)
         for i in range(3):
             positions[walker, i] = r0[i]
 
@@ -955,7 +949,10 @@ def simulation(
     # Run the simulation
     positions = np.ascontiguousarray(positions, dtype=np.float64)
     d_positions = cuda.to_device(positions, stream=stream)
-    d_gradient = cuda.to_device(gradient, stream=stream)
+    # Scale the gradient with the weights of the trapezoidal rule and gamma * dt
+    w = np.ones(gradient.shape[1])
+    w[[0, -1]] = 0.5
+    d_gradient = cuda.to_device(GAMMA * dt * w[:, np.newaxis] * gradient, stream=stream)
     d_phases = cuda.device_array((gradient.shape[0], n_walkers), stream=stream)
     # Skip the time points at which all gradients are zero
     d_active = cuda.to_device(np.any(gradient != 0, axis=(0, 2)), stream=stream)
@@ -989,7 +986,6 @@ def simulation(
                 t0,
                 t1,
                 step_l,
-                dt,
                 args,
             )
             stream.synchronize()

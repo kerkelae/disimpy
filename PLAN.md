@@ -307,7 +307,16 @@ check.
     100 measurements, the simulation time per walker step goes from 7.05 ns
     to 3.80 ns (free, 10^6 walkers), from 8.00 ns to 4.94 ns (cylinder,
     10^6 walkers), and from 15.9 ns to 11.8 ns (neuron mesh, 10^5 walkers).
-- [ ] Examine the memory layout of the gradients and the phases.
+- [x] Examine the memory layout of the gradients and the phases.
+  - Evidence: the layout is correct. Adjacent threads read adjacent phases
+    (`(n_measurements, n_walkers)`), and all threads read the same gradient
+    value. The phase update is limited by FP64 arithmetic (about 230
+    GFLOP/s), not by memory. The host now scales the gradient with the
+    trapezoidal weights and gamma * dt, so the kernel does three multiply-adds
+    for each update. Free diffusion, 10^6 walkers, 1000 time points, 100
+    measurements: 2.16 ns before, 1.85 ns after per walker step (gradient on
+    at all time points: 4.25 ns before, 3.62 ns after). The benchmark signals
+    change by at most 2.2e-16, max |z| = 0.00.
 - [x] Mesh subdivision: replace the Python loops (#35). If possible, remove
   the Numba dependency.
   - Evidence: array operations on batches of 2^16 triangles find the
@@ -318,10 +327,11 @@ check.
     after. The first mesh does not wait for the Numba compilation (benchmark
     `mesh_periodic` preparation: 2.68 s before, 0.09 s after). The benchmark
     signals are bit-identical. Numba is not a dependency any more.
-- [ ] Mesh traversal: compare a uniform grid with 3D-DDA traversal and a
-  bounding volume hierarchy. Examine the memory per triangle and the scaling
-  to large meshes.
-- [ ] Precompute the triangle data that the collision test uses.
+- [ ] Deferred to a later release: Mesh traversal: compare a uniform grid
+  with 3D-DDA traversal and a bounding volume hierarchy. Examine the memory
+  per triangle and the scaling to large meshes.
+- [ ] Deferred to a later release: Precompute the triangle data that the
+  collision test uses.
 - [x] Sample the initial positions on the GPU.
   - Evidence: one Philox kernel samples the positions in the sphere, the
     cylinder, and the ellipsoid by rejection (stream 2 of the counter). The

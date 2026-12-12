@@ -105,8 +105,9 @@ installed with pip:
 Releases
 ########
 
-To make a release, set the version in :code:`pyproject.toml` and merge the
-change into :code:`main`. Then push a tag that is the version with the prefix
-:code:`v`, for example :code:`v0.4.0`. The release workflow builds the package
-and publishes it to TestPyPI, PyPI, and GitHub Releases. A pre-release tag, for
-example :code:`v0.4.0rc1`, publishes only to TestPyPI.
+To make a release, set the version in :code:`pyproject.toml`. Push a tag that
+is the version with the prefix :code:`v`. Put a pre-release tag, for example
+:code:`v0.4.0rc1` or :code:`v0.4.0.dev1`, on the release branch. The release
+workflow publishes a pre-release only to TestPyPI. Put a final tag, for example
+:code:`v0.4.0`, on :code:`main` after the merge. The release workflow publishes
+a final release to TestPyPI, PyPI, and GitHub Releases.

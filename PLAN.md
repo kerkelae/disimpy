@@ -140,7 +140,8 @@ Gate: the references and the benchmark results are recorded.
 - [x] Add the release workflow. The owner must add the trusted publishers on
   PyPI and TestPyPI.
   - Evidence: `.github/workflows/release.yml` runs on `v*` tags. Pre-release
-    tags publish only to TestPyPI. `actionlint` and `zizmor` pass. The
+    tags publish only to TestPyPI. A version that is not `X.Y.Z` (for example
+    `0.4.0.dev0` or `0.4.0rc1`) is a pre-release. `actionlint` and `zizmor` pass. The
     publishers and the `testpypi` and `pypi` environments are still to do.
 - [x] Rename `license.txt` to `LICENSE`. Check the name of the Read the Docs
   configuration file. Add `CITATION.cff` for the JOSS paper.

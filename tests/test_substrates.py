@@ -52,6 +52,8 @@ def test_cylinder():
         npt.assert_equal(
             substrate.orientation, orientation / np.linalg.norm(orientation)
         )
+        npt.assert_almost_equal(substrate.R @ [1, 0, 0], substrate.orientation)
+        npt.assert_almost_equal(substrate.R @ substrate.R.T, np.eye(3))
 
 
 def test_ellipsoid():

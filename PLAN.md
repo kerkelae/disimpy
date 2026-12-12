@@ -239,9 +239,13 @@ Each fix has a test that fails before the fix.
     scalars, integer arrays, and lists are accepted. `faces` must index
     `vertices`. The messages follow the conventions and contain no arrays.
     `pgse` is in the `pgse` item.
-- [ ] Rotations: in the cylinder code, `R` rotates from the lab frame to the
+- [x] Rotations: in the cylinder code, `R` rotates from the lab frame to the
   cylinder frame. In the ellipsoid code, `R` rotates from the ellipsoid frame
   to the lab frame. Use one convention.
+  - Evidence: the cylinder substrate stores `R`, which rotates the x-axis of
+    the cylinder frame to `orientation`. Both kernels take `R` and `R.T` (lab
+    to substrate frame) and use them the same way. New test. The benchmark
+    signals do not change (max |z| = 0).
 - [ ] `pgse`: the docstring calls `delta` the diffusion encoding time and
   `DELTA` the diffusion time. They are the pulse duration and the pulse
   separation. Make the waveform directly, without the interpolation of 10^6

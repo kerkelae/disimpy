@@ -414,9 +414,8 @@ def _fill_ellipsoid(n, semiaxes):
 
 
 def _initial_positions_cylinder(n_walkers, radius, R):
-    """Calculate initial positions for spins in a cylinder whose orientation is
-    defined by R which defines the rotation from cylinder frame to lab
-    frame."""
+    """Sample initial positions in a cylinder. `R` rotates from the cylinder frame
+    to the lab frame."""
     positions = np.zeros((n_walkers, 3))
     positions[:, 1:3] = _fill_circle(n_walkers, radius)
     positions = np.matmul(R, positions.T).T
@@ -424,9 +423,8 @@ def _initial_positions_cylinder(n_walkers, radius, R):
 
 
 def _initial_positions_ellipsoid(n_walkers, semiaxes, R):
-    """Calculate initial positions for spins in an ellipsoid with semi-axes a,
-    b, c whos whose orientation is defined by R which defines the rotation from
-    ellipsoid frame to lab frame."""
+    """Sample initial positions in an ellipsoid. `R` rotates from the ellipsoid
+    frame to the lab frame."""
     positions = _fill_ellipsoid(n_walkers, semiaxes)
     positions = np.matmul(R, positions.T).T
     return positions
@@ -768,7 +766,7 @@ def _cuda_step_cylinder(
     step = cuda.local.array(3, float64)
     _cuda_random_step(step, seed, thread_id, t)
     r0 = positions[thread_id, :]
-    _cuda_mat_mul(R, r0)  # Move to cylinder frame
+    _cuda_mat_mul(R_inv, r0)  # Move to cylinder frame
     iter_idx = 0
     check_intersection = True
     while check_intersection and step_l > 0 and iter_idx < max_iter:
@@ -786,8 +784,8 @@ def _cuda_step_cylinder(
             check_intersection = False
     if iter_idx >= max_iter:
         iter_exc[thread_id] = True
-    _cuda_mat_mul(R_inv, step)  # Move back to lab frame
-    _cuda_mat_mul(R_inv, r0)  # Move back to lab frame
+    _cuda_mat_mul(R, step)  # Move back to lab frame
+    _cuda_mat_mul(R, r0)  # Move back to lab frame
     for i in range(3):
         positions[thread_id, i] = r0[i] + step[i] * step_l
     _cuda_update_phases(phases, gradient, positions, thread_id, t, dt)
@@ -816,7 +814,7 @@ def _cuda_step_ellipsoid(
     step = cuda.local.array(3, float64)
     _cuda_random_step(step, seed, thread_id, t)
     r0 = positions[thread_id, :]
-    _cuda_mat_mul(R, r0)  # Move to ellipsoid frame
+    _cuda_mat_mul(R_inv, r0)  # Move to ellipsoid frame
     iter_idx = 0
     check_intersection = True
     while check_intersection and step_l > 0 and iter_idx < max_iter:
@@ -833,8 +831,8 @@ def _cuda_step_ellipsoid(
             check_intersection = False
     if iter_idx >= max_iter:
         iter_exc[thread_id] = True
-    _cuda_mat_mul(R_inv, step)  # Move back to lab frame
-    _cuda_mat_mul(R_inv, r0)  # Move back to lab frame
+    _cuda_mat_mul(R, step)  # Move back to lab frame
+    _cuda_mat_mul(R, r0)  # Move back to lab frame
     for i in range(3):
         positions[thread_id, i] = r0[i] + step[i] * step_l
     _cuda_update_phases(phases, gradient, positions, thread_id, t, dt)
@@ -1135,14 +1133,14 @@ def simulation(
         args = ()
 
     elif substrate.type == "cylinder":
-        R = utils.vec2vec_rotmat(substrate.orientation, np.array([1.0, 0, 0]))
-        R_inv = np.linalg.inv(R)
-        positions = _initial_positions_cylinder(n_walkers, substrate.radius, R_inv)
+        positions = _initial_positions_cylinder(
+            n_walkers, substrate.radius, substrate.R
+        )
         kernel = _cuda_step_cylinder
         args = (
             substrate.radius,
-            cuda.to_device(R, stream=stream),
-            cuda.to_device(R_inv, stream=stream),
+            cuda.to_device(substrate.R, stream=stream),
+            cuda.to_device(substrate.R.T, stream=stream),
             d_iter_exc,
             max_iter,
             epsilon,
@@ -1154,13 +1152,14 @@ def simulation(
         args = (substrate.radius, d_iter_exc, max_iter, epsilon)
 
     elif substrate.type == "ellipsoid":
-        R_inv = substrate.R
-        positions = _initial_positions_ellipsoid(n_walkers, substrate.semiaxes, R_inv)
+        positions = _initial_positions_ellipsoid(
+            n_walkers, substrate.semiaxes, substrate.R
+        )
         kernel = _cuda_step_ellipsoid
         args = (
             cuda.to_device(substrate.semiaxes, stream=stream),
-            cuda.to_device(np.linalg.inv(R_inv), stream=stream),
-            cuda.to_device(R_inv, stream=stream),
+            cuda.to_device(substrate.R, stream=stream),
+            cuda.to_device(substrate.R.T, stream=stream),
             d_iter_exc,
             max_iter,
             epsilon,

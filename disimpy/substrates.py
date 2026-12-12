@@ -20,6 +20,7 @@ class _Substrate:
         elif self.type == "cylinder":
             self.radius = kwargs["radius"]
             self.orientation = kwargs["orientation"]
+            self.R = kwargs["R"]
         elif self.type == "ellipsoid":
             self.semiaxes = kwargs["semiaxes"]
             self.R = kwargs["R"]
@@ -100,7 +101,8 @@ def cylinder(radius, orientation):
     if np.all(orientation == 0):
         raise ValueError("`orientation` must not be zero.")
     orientation = orientation / np.linalg.norm(orientation)
-    substrate = _Substrate("cylinder", radius=radius, orientation=orientation)
+    R = utils.vec2vec_rotmat(np.array([1.0, 0, 0]), orientation)
+    substrate = _Substrate("cylinder", radius=radius, orientation=orientation, R=R)
     return substrate
 
 

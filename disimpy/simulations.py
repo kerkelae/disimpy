@@ -249,188 +249,127 @@ def _fill_ellipsoid(n_walkers, semiaxes, R, seed, cuda_bs=128):
     return d_positions.copy_to_host(stream=stream)
 
 
-@cuda.jit()
-def _cuda_fill_mesh(
-    points,
-    seed,
-    n_round,
-    intra,
-    vertices,
-    faces,
-    voxel_size,
-    triangle_indices,
-    subvoxel_indices,
-    xs,
-    ys,
-    zs,
-    n_sv,
-    n_membrane,
-):
-    """Kernel function for sampling positions inside or outside a mesh."""
-
-    thread_id = cuda.grid(1)
-    if thread_id >= points.shape[0] or points[thread_id, 0] != math.inf:
-        return
-
-    point = cuda.local.array(3, float64)
-    a, b, c, d = _philox(thread_id, n_round, 0, 1, seed)
-    point[0] = _uniform(a, b) * voxel_size[0]
-    point[1] = _uniform(c, d) * voxel_size[1]
-    a, b, c, d = _philox(thread_id, n_round, 1, 1, seed)
-    point[2] = _uniform(a, b) * voxel_size[2]
+@cuda.jit(device=True)
+def _cuda_crossings(point, sv, x, mesh):
+    """Return the number of membrane triangles that the ray from `point` along
+    +x crosses in subvoxel `sv` with index `x` along x, or -1 if the subvoxel
+    contains no membrane triangles."""
+    vertices, faces, triangle_indices, subvoxel_offsets, n_sv, sv_size, n_membrane = (
+        mesh
+    )
     ray = cuda.local.array(3, float64)
     ray[0] = 1.0
     ray[1] = 0.0
     ray[2] = 0.0
-
-    # Find the subvoxels the ray intersects
-    lls = cuda.local.array(3, int64)
-    uls = cuda.local.array(3, int64)
-    lls[0] = _ll_subvoxel_overlap(xs, point[0], point[0] + ray[0])
-    lls[1] = _ll_subvoxel_overlap(ys, point[1], point[1] + ray[1])
-    lls[2] = _ll_subvoxel_overlap(zs, point[2], point[2] + ray[2])
-    uls[0] = _ul_subvoxel_overlap(xs, point[0], point[0] + ray[0])
-    uls[1] = _ul_subvoxel_overlap(ys, point[1], point[1] + ray[1])
-    uls[2] = _ul_subvoxel_overlap(zs, point[2], point[2] + ray[2])
-
-    # Count the intersections with the mesh triangles. Count each intersection
-    # only in the subvoxel that contains it, because a triangle can be in more
-    # than one subvoxel.
-    n_intersections = 0
     triangle = cuda.local.array((3, 3), float64)
-    for x in range(lls[0], uls[0]):
-        for y in range(lls[1], uls[1]):
-            for z in range(lls[2], uls[2]):
-                sv = int(x * n_sv[1] * n_sv[2] + y * n_sv[2] + z)
-                for i in range(subvoxel_indices[sv, 0], subvoxel_indices[sv, 1]):
-                    if triangle_indices[i] >= n_membrane:
-                        continue
-                    _cuda_get_triangle(triangle_indices[i], vertices, faces, triangle)
-                    d = _cuda_ray_triangle_intersection_check(triangle, point, ray)
-                    if d > 0:
-                        x_i = point[0] + d
-                        if x_i >= xs[x] and (x_i < xs[x + 1] or x == len(xs) - 2):
-                            n_intersections += 1
+    n_triangles = 0
+    n_crossings = 0
+    for i in range(subvoxel_offsets[sv], subvoxel_offsets[sv + 1]):
+        if triangle_indices[i] >= n_membrane:
+            continue
+        n_triangles += 1
+        _cuda_get_triangle(triangle_indices[i], vertices, faces, triangle)
+        d = _cuda_ray_triangle_intersection_check(triangle, point, ray)
+        # Count a crossing only in the subvoxel that contains it, because a
+        # triangle can be in more than one subvoxel
+        if d > 0 and min(math.floor((point[0] + d) / sv_size[0]), n_sv[0] - 1) == x:
+            n_crossings += 1
+    return n_crossings if n_triangles > 0 else -1
 
-    if intra:
-        if n_intersections % 2 == 1:  # Point is inside the surface
+
+@cuda.jit()
+def _cuda_classify_subvoxels(classes, seed, mesh):
+    """Set the subvoxels with membrane triangles to -1, and the other subvoxels
+    to 1 inside the surface and to 0 outside it."""
+    n_sv, sv_size = mesh[4], mesh[5]
+    column = cuda.grid(1)
+    if column >= n_sv[1] * n_sv[2]:
+        return
+    y = column // n_sv[2]
+    z = column % n_sv[2]
+    # A random ray does not go along the edges of the triangles
+    point = cuda.local.array(3, float64)
+    a, b, c, d = _philox(column, 0, 0, 3, seed)
+    point[0] = 0.0
+    point[1] = (y + _uniform(a, b)) * sv_size[1]
+    point[2] = (z + _uniform(c, d)) * sv_size[2]
+    inside = False
+    for x in range(n_sv[0] - 1, -1, -1):
+        sv = (x * n_sv[1] + y) * n_sv[2] + z
+        n_crossings = _cuda_crossings(point, sv, x, mesh)
+        if n_crossings < 0:
+            classes[sv] = inside
+        else:
+            classes[sv] = -1
+            inside ^= n_crossings % 2 == 1
+
+
+@cuda.jit()
+def _cuda_fill_mesh(positions, candidates, intra, seed, mesh):
+    """Sample positions inside or outside the surface from the candidate
+    subvoxels."""
+    n_sv, sv_size = mesh[4], mesh[5]
+    walker = cuda.grid(1)
+    if walker >= positions.shape[0]:
+        return
+    point = cuda.local.array(3, float64)
+    attempt = 0
+    while True:
+        a, b, c, d = _philox(walker, attempt, 0, 1, seed)
+        i = min(int64(_uniform(a, b) * len(candidates)), len(candidates) - 1)
+        sv = candidates[i]
+        y = sv // n_sv[2] % n_sv[1]
+        z = sv % n_sv[2]
+        point[0] = (sv // (n_sv[1] * n_sv[2]) + _uniform(c, d)) * sv_size[0]
+        a, b, c, d = _philox(walker, attempt, 1, 1, seed)
+        point[1] = (y + _uniform(a, b)) * sv_size[1]
+        point[2] = (z + _uniform(c, d)) * sv_size[2]
+        inside = False
+        for x in range(min(math.floor(point[0] / sv_size[0]), n_sv[0] - 1), n_sv[0]):
+            n_crossings = _cuda_crossings(
+                point, (x * n_sv[1] + y) * n_sv[2] + z, x, mesh
+            )
+            inside ^= n_crossings > 0 and n_crossings % 2 == 1
+        if inside == intra:
             for i in range(3):
-                points[thread_id, i] = point[i]
-    else:
-        if n_intersections % 2 == 0:  # Point is outside the surface
-            for i in range(3):
-                points[thread_id, i] = point[i]
+                positions[walker, i] = point[i]
+            return
+        attempt += 1
 
 
-def _fill_mesh(n_points, substrate, intra, seed, cuda_bs=128):
-    """Sample `n_points` positions inside or outside the surface of a mesh."""
-    bs = cuda_bs
-    gs = int(math.ceil(float(n_points) / bs))
+def _mesh_args(substrate, stream):
+    """Return the device arrays of the triangles and the subvoxels of a mesh."""
+    return (
+        cuda.to_device(substrate.vertices, stream=stream),
+        cuda.to_device(substrate.faces, stream=stream),
+        cuda.to_device(substrate.triangle_indices, stream=stream),
+        cuda.to_device(substrate.subvoxel_offsets, stream=stream),
+        cuda.to_device(substrate.n_sv, stream=stream),
+        cuda.to_device(substrate.voxel_size / substrate.n_sv, stream=stream),
+        len(substrate.faces) - (0 if substrate.periodic else 12),
+    )
+
+
+def _fill_mesh(n_walkers, substrate, intra, seed, cuda_bs=128):
+    """Sample `n_walkers` positions inside or outside the surface of a mesh."""
     stream = cuda.stream()
-
-    d_vertices = cuda.to_device(substrate.vertices, stream=stream)
-    d_faces = cuda.to_device(substrate.faces, stream=stream)
-    d_subvoxel_indices = cuda.to_device(substrate.subvoxel_indices, stream=stream)
-    d_triangle_indices = cuda.to_device(substrate.triangle_indices, stream=stream)
-    d_voxel_size = cuda.to_device(substrate.voxel_size, stream=stream)
-    d_xs = cuda.to_device(substrate.xs, stream=stream)
-    d_ys = cuda.to_device(substrate.ys, stream=stream)
-    d_zs = cuda.to_device(substrate.zs, stream=stream)
-    d_n_sv = cuda.to_device(substrate.n_sv, stream=stream)
-    points_sampled = False
-    points = np.array([])
-    n_round = 0
+    mesh = _mesh_args(substrate, stream)
+    d_classes = cuda.device_array(int(np.prod(substrate.n_sv)), np.int8, stream=stream)
+    d_positions = cuda.device_array((n_walkers, 3), stream=stream)
+    n_columns = substrate.n_sv[1] * substrate.n_sv[2]
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", "Grid size", module="numba_cuda_mlir")
-        while not points_sampled:
-            new_points = np.ones((n_points, 3)).astype(np.float64) * math.inf
-            d_points = cuda.to_device(new_points, stream=stream)
-            _cuda_fill_mesh[gs, bs, stream](
-                d_points,
-                seed,
-                n_round,
-                intra,
-                d_vertices,
-                d_faces,
-                d_voxel_size,
-                d_triangle_indices,
-                d_subvoxel_indices,
-                d_xs,
-                d_ys,
-                d_zs,
-                d_n_sv,
-                len(substrate.faces) - (0 if substrate.periodic else 12),
-            )
-            stream.synchronize()
-            new_points = d_points.copy_to_host(stream=stream)
-            if len(points) == 0:
-                points = new_points[~np.isinf(new_points)[:, 0]]
-            else:
-                points = np.vstack((points, new_points[~np.isinf(new_points)[:, 0]]))
-            if points.shape[0] >= n_points:
-                points_sampled = True
-            n_round += 1
-    return points[0:n_points]
-
-
-@cuda.jit(device=True)
-def _ll_subvoxel_overlap(xs, x1, x2):
-    """Return the index of the first subvoxel that overlaps [x1, x2]."""
-    xmin = min(x1, x2)
-    if xmin <= xs[0]:
-        return 0
-    elif xmin >= xs[-1]:
-        ll = len(xs) - 1
-        return ll
-    else:
-        for i in range(len(xs)):
-            if xs[i] > xmin:
-                ll = i - 1
-                return ll
-        ll = 0
-        return ll
-
-
-@cuda.jit(device=True)
-def _ul_subvoxel_overlap(xs, x1, x2):
-    """Return the index after the last subvoxel that overlaps [x1, x2]."""
-    xmax = max(x1, x2)
-    if xmax >= xs[-1]:
-        return len(xs) - 1
-    elif xmax <= xs[0]:
-        ul = 0
-        return ul
-    else:
-        for i in range(len(xs)):
-            if not xs[i] < xmax:
-                ul = i
-                return ul
-        ul = len(xs) - 1
-        return ul
-
-
-@cuda.jit(device=True)
-def _ll_subvoxel_overlap_periodic(xs, x1, x2):
-    """Return the first subvoxel index for [x1, x2] in a periodic voxel."""
-    xmin = min(x1, x2)
-    voxel_size = abs(xs[-1] - xs[0])
-    n = math.floor(xmin / voxel_size)  # How many voxel widths to shift
-    xmin_shifted = xmin - n * voxel_size
-    ll_shifted = _ll_subvoxel_overlap(xs, xmin_shifted, xmin_shifted)
-    ll = ll_shifted + n * (len(xs) - 1)
-    return ll
-
-
-@cuda.jit(device=True)
-def _ul_subvoxel_overlap_periodic(xs, x1, x2):
-    """Return the last subvoxel index + 1 for [x1, x2] in a periodic voxel."""
-    xmax = max(x1, x2)
-    voxel_size = abs(xs[-1] - xs[0])
-    n = math.floor(xmax / voxel_size)  # How many voxel widths to shift
-    xmax_shifted = xmax - n * voxel_size
-    ul_shifted = _ul_subvoxel_overlap(xs, xmax_shifted, xmax_shifted)
-    ul = ul_shifted + n * (len(xs) - 1)
-    return ul
+        _cuda_classify_subvoxels[math.ceil(n_columns / cuda_bs), cuda_bs, stream](
+            d_classes, seed, mesh
+        )
+        # Sample from the subvoxels with membrane triangles and from the
+        # subvoxels on the sampled side of the surface
+        classes = d_classes.copy_to_host(stream=stream)
+        candidates = np.flatnonzero(classes != (0 if intra else 1))
+        _cuda_fill_mesh[math.ceil(n_walkers / cuda_bs), cuda_bs, stream](
+            d_positions, cuda.to_device(candidates, stream=stream), intra, seed, mesh
+        )
+        return d_positions.copy_to_host(stream=stream)
 
 
 # Number of time points whose positions a kernel keeps for one phase update
@@ -585,21 +524,11 @@ def _cuda_step_ellipsoid(r0, step, step_l, seed, walker, t, args):
 @cuda.jit(device=True)
 def _cuda_step_mesh(r0, step, step_l, seed, walker, t, args):
     """Take one step in a mesh. Return True after `max_iter` collisions."""
+    mesh, voxel_size, max_iter, epsilon, perm_prob = args
     # Triangles from `n_membrane` are the boundaries of the voxel
-    (
-        vertices,
-        faces,
-        xs,
-        ys,
-        zs,
-        subvoxel_indices,
-        triangle_indices,
-        max_iter,
-        n_sv,
-        epsilon,
-        perm_prob,
-        n_membrane,
-    ) = args
+    vertices, faces, triangle_indices, subvoxel_offsets, n_sv, sv_size, n_membrane = (
+        mesh
+    )
 
     lls = cuda.local.array(3, int64)
     uls = cuda.local.array(3, int64)
@@ -615,50 +544,41 @@ def _cuda_step_mesh(r0, step, step_l, seed, walker, t, args):
         iter_idx += 1
         min_d = math.inf
 
-        # Find the relevant subvoxels for this step
-        lls[0] = _ll_subvoxel_overlap_periodic(xs, r0[0], r0[0] + step[0] * step_l)
-        lls[1] = _ll_subvoxel_overlap_periodic(ys, r0[1], r0[1] + step[1] * step_l)
-        lls[2] = _ll_subvoxel_overlap_periodic(zs, r0[2], r0[2] + step[2] * step_l)
-        uls[0] = _ul_subvoxel_overlap_periodic(xs, r0[0], r0[0] + step[0] * step_l)
-        uls[1] = _ul_subvoxel_overlap_periodic(ys, r0[1], r0[1] + step[1] * step_l)
-        uls[2] = _ul_subvoxel_overlap_periodic(zs, r0[2], r0[2] + step[2] * step_l)
+        # Find the subvoxels that the bounding box of the step overlaps. The
+        # indices outside the voxel refer to its periodic copies.
+        for i in range(3):
+            end = r0[i] + step[i] * step_l
+            lls[i] = math.floor(min(r0[i], end) / sv_size[i])
+            uls[i] = math.floor(max(r0[i], end) / sv_size[i]) + 1
 
         # Loop over subvoxels and find the closest triangle
         for x in range(lls[0], uls[0]):
-            # Check if subvoxel is outside the simulated voxel
-            if x < 0 or x > len(xs) - 2:
-                shift_n = math.floor(x / (len(xs) - 1))
-                x -= shift_n * (len(xs) - 1)
-                shifts[0] = shift_n * xs[-1]
-            else:
-                shifts[0] = 0
-
+            shifts[0] = 0
+            if x < 0 or x >= n_sv[0]:
+                shift = math.floor(x / n_sv[0])
+                x -= shift * n_sv[0]
+                shifts[0] = shift * voxel_size[0]
             for y in range(lls[1], uls[1]):
-                # Check if subvoxel is outside the simulated voxel
-                if y < 0 or y > len(ys) - 2:
-                    shift_n = math.floor(y / (len(ys) - 1))
-                    y -= shift_n * (len(ys) - 1)
-                    shifts[1] = shift_n * ys[-1]
-                else:
-                    shifts[1] = 0
-
+                shifts[1] = 0
+                if y < 0 or y >= n_sv[1]:
+                    shift = math.floor(y / n_sv[1])
+                    y -= shift * n_sv[1]
+                    shifts[1] = shift * voxel_size[1]
                 for z in range(lls[2], uls[2]):
-                    # Check if subvoxel is outside the simulated voxel
-                    if z < 0 or z > len(zs) - 2:
-                        shift_n = math.floor(z / (len(zs) - 1))
-                        z -= shift_n * (len(zs) - 1)
-                        shifts[2] = shift_n * zs[-1]
-                    else:
-                        shifts[2] = 0
+                    shifts[2] = 0
+                    if z < 0 or z >= n_sv[2]:
+                        shift = math.floor(z / n_sv[2])
+                        z -= shift * n_sv[2]
+                        shifts[2] = shift * voxel_size[2]
 
                     # Find the corresponding subvoxel in the simulated voxel
-                    sv = int(x * n_sv[1] * n_sv[2] + y * n_sv[2] + z)
+                    sv = (x * n_sv[1] + y) * n_sv[2] + z
 
                     for i in range(3):  # Move walker to the simulated voxel
                         temp_r0[i] = r0[i] - shifts[i]
 
                     # Loop over the triangles in this subvoxel
-                    for i in range(subvoxel_indices[sv, 0], subvoxel_indices[sv, 1]):
+                    for i in range(subvoxel_offsets[sv], subvoxel_offsets[sv + 1]):
                         _cuda_get_triangle(
                             triangle_indices[i], vertices, faces, triangle
                         )
@@ -929,18 +849,11 @@ def simulation(
             positions = np.clip(positions, epsilon, substrate.voxel_size - epsilon)
         kernel = _cuda_kernel_mesh
         args = (
-            cuda.to_device(substrate.vertices, stream=stream),
-            cuda.to_device(substrate.faces, stream=stream),
-            cuda.to_device(substrate.xs, stream=stream),
-            cuda.to_device(substrate.ys, stream=stream),
-            cuda.to_device(substrate.zs, stream=stream),
-            cuda.to_device(substrate.subvoxel_indices, stream=stream),
-            cuda.to_device(substrate.triangle_indices, stream=stream),
+            _mesh_args(substrate, stream),
+            cuda.to_device(substrate.voxel_size, stream=stream),
             max_iter,
-            cuda.to_device(substrate.n_sv, stream=stream),
             epsilon,
             substrate.perm_prob,
-            len(substrate.faces) - (0 if substrate.periodic else 12),
         )
 
     else:

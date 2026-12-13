@@ -30,6 +30,9 @@ Changes to the API
   ``utils.show_traj`` reads the ``.npy`` file.
 - ``simulation``: ``max_iter`` is the maximum number of collisions of a walker
   in one time step. Before, ``max_iter=1`` flagged all walkers.
+- ``substrates.mesh``: the default of ``n_sv`` is None, which sets the side
+  of a subvoxel to the square root of the mean area of the triangles. Before,
+  the default was 50 subvoxels along each axis.
 - The cylinder substrate stores ``R``, which rotates from the cylinder frame
   to the lab frame, as for the ellipsoid.
 - Wrong inputs raise ``TypeError`` or ``ValueError`` with a clear message.
@@ -61,9 +64,10 @@ performance changes of this release):
 
 - Free diffusion, 10^6 walkers: 1.85 ns (7.05 ns).
 - Cylinder, 10^6 walkers: 3.22 ns (8.00 ns).
-- Neuron mesh, 10^5 walkers: 9.64 ns (15.9 ns).
+- Neuron mesh, 10^5 walkers: 4.46 ns (15.9 ns).
 
 The kernels do many time steps in each launch, and the GPU samples the initial
 positions and calculates the signals. Writing trajectories is 55 to 90 times
 faster. The mesh preparation is 2 to 4 times faster and does not need a
-compilation step.
+compilation step. The sampling of 10^5 positions inside the neuron mesh takes
+0.08 s (38 s).

@@ -9,7 +9,7 @@ import numpy.testing as npt
 import pytest
 from numba_cuda_mlir import cuda
 from numba_cuda_mlir.cuda import float64
-from scipy.stats import kstest
+from scipy.stats import chi2_contingency, kstest
 
 from disimpy import gradients, simulations, substrates, utils
 
@@ -471,6 +471,52 @@ def test__fill_mesh():
                 points -= r + padding
                 npt.assert_equal(np.min(np.linalg.norm(points, axis=1)) > 0.9 * r, True)
                 npt.assert_almost_equal(np.mean(points, axis=0), np.zeros(3))
+
+
+def test__fill_mesh_uniform():
+    # Compare the sampled positions with rejection sampling from the voxel with
+    # the same inside test. The positions inside both of two overlapping
+    # spheres are outside the surface.
+    example_mesh = np.load(DATA / "sphere_mesh.npz")
+    vertices = example_mesh["vertices"]
+    faces = example_mesh["faces"]
+    n_sv = np.array([10, 10, 10])
+    rng = np.random.default_rng(SEED)
+    for vertices, faces in [
+        (vertices, faces),
+        (
+            np.vstack((vertices, vertices + 3e-6)),
+            np.vstack((faces, faces + len(vertices))),
+        ),
+    ]:
+        substrate = substrates.mesh(vertices, faces, True, n_sv=n_sv, quiet=True)
+        triangles = substrate.vertices[substrate.faces]
+        e_1 = triangles[:, 1] - triangles[:, 0]
+        e_2 = triangles[:, 2] - triangles[:, 0]
+        p = np.cross([1, 0, 0], e_2)
+        det = np.sum(e_1 * p, axis=1)
+        points = rng.random((40_000, 3)) * substrate.voxel_size
+        s = points[:, np.newaxis] - triangles[:, 0]
+        q = np.cross(s, e_1)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            u = np.sum(s * p, axis=2) / det
+            v = q[:, :, 0] / det
+            d = np.sum(e_2 * q, axis=2) / det
+        hits = (u >= 0) & (v >= 0) & (u + v <= 1) & (d > 0)
+        inside = np.sum(hits, axis=1) % 2 == 1
+        for intra in [True, False]:
+            positions = simulations._fill_mesh(20_000, substrate, intra, seed=SEED)
+            counts = [
+                np.bincount(
+                    np.ravel_multi_index(
+                        np.floor(x / (substrate.voxel_size / n_sv)).astype(int).T, n_sv
+                    ),
+                    minlength=np.prod(n_sv),
+                )
+                for x in [positions, points[inside == intra]]
+            ]
+            counts = np.array(counts)[:, np.any(counts, axis=0)]
+            npt.assert_array_less(1e-3, chi2_contingency(counts).pvalue)
 
 
 def test__fill_mesh_many_intersections():

@@ -157,22 +157,53 @@ def test__triangle_box_overlap():
 
 
 def test__mesh_space_subdivision():
-    mesh_path = DATA / "sphere_mesh.npz"
-    example_mesh = np.load(mesh_path)
+    example_mesh = np.load(DATA / "sphere_mesh.npz")
     faces = example_mesh["faces"]
     vertices = example_mesh["vertices"]
     voxel_size = np.max(vertices, axis=0)
     n_sv = np.array([2, 5, 10])
-    xs, ys, zs, triangle_indices, subvoxel_indices = substrates._mesh_space_subdivision(
+    triangle_indices, subvoxel_offsets = substrates._mesh_space_subdivision(
         vertices, faces, voxel_size, n_sv
     )
-    npt.assert_almost_equal(xs, np.linspace(0, voxel_size[0], n_sv[0] + 1))
-    npt.assert_almost_equal(ys, np.linspace(0, voxel_size[1], n_sv[1] + 1))
-    npt.assert_almost_equal(zs, np.linspace(0, voxel_size[2], n_sv[2] + 1))
-    desired_triangle_indices = np.load(DATA / "desired_triangle_indices.npy")
-    npt.assert_almost_equal(triangle_indices, desired_triangle_indices)
-    desired_subvoxel_indices = np.load(DATA / "desired_subvoxel_indices.npy")
-    npt.assert_almost_equal(subvoxel_indices, desired_subvoxel_indices)
+    npt.assert_equal(subvoxel_offsets.shape, (np.prod(n_sv) + 1,))
+    npt.assert_equal(subvoxel_offsets[[0, -1]], [0, len(triangle_indices)])
+    pairs = set(
+        zip(
+            np.repeat(np.arange(np.prod(n_sv)), np.diff(subvoxel_offsets)),
+            triangle_indices,
+        )
+    )
+
+    # The subvoxel that contains a point of a triangle contains the triangle
+    rng = np.random.default_rng(SEED)
+    weights = rng.dirichlet(np.ones(3), (len(faces), 100))
+    points = np.einsum("tpk,tki->tpi", weights, vertices[faces])
+    points[:, :3] = vertices[faces]
+    sv = np.clip(np.floor(points / (voxel_size / n_sv)).astype(int), 0, n_sv - 1)
+    sv = np.ravel_multi_index(sv.reshape(-1, 3).T, n_sv)
+    triangles = np.repeat(np.arange(len(faces)), 100)
+    npt.assert_equal(set(zip(sv, triangles)) <= pairs, True)
+
+
+def test_mesh_n_sv():
+    example_mesh = np.load(DATA / "sphere_mesh.npz")
+    faces = example_mesh["faces"]
+    vertices = example_mesh["vertices"]
+    triangles = vertices[faces]
+    area = np.linalg.norm(
+        np.cross(triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0]),
+        axis=1,
+    )
+    side = np.sqrt(np.mean(area) / 2)
+    substrate = substrates.mesh(vertices, faces, False, quiet=True)
+    voxel_size = np.max(vertices, axis=0) - np.min(vertices, axis=0)
+    npt.assert_equal(substrate.n_sv, np.ceil(voxel_size / side))
+
+    # The number of subvoxels has an upper limit
+    substrate = substrates.mesh(
+        vertices * 1e-3, faces, True, padding=np.ones(3) * 1e-6, quiet=True
+    )
+    npt.assert_array_less(np.prod(substrate.n_sv), 1.05 * 2**23)
 
 
 def test__aabb_to_mesh():

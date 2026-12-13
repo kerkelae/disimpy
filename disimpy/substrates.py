@@ -30,13 +30,7 @@ class _Substrate:
             self.perm_prob = kwargs["perm_prob"]
             if not kwargs["quiet"]:
                 print("Dividing the mesh into subvoxels")
-            (
-                self.xs,
-                self.ys,
-                self.zs,
-                self.triangle_indices,
-                self.subvoxel_indices,
-            ) = _mesh_space_subdivision(
+            self.triangle_indices, self.subvoxel_offsets = _mesh_space_subdivision(
                 self.vertices, self.faces, self.voxel_size, self.n_sv
             )
             if not kwargs["quiet"]:
@@ -134,7 +128,7 @@ def mesh(
     periodic,
     padding=np.zeros(3),
     init_pos="uniform",
-    n_sv=np.array([50, 50, 50]),
+    n_sv=None,
     quiet=False,
     perm_prob=0,
 ):
@@ -163,7 +157,10 @@ def mesh(
         inside or outside the surface. They need a closed surface.
     n_sv : numpy.ndarray, optional
         Number of subvoxels along each axis with shape (3,). The subvoxels
-        make the collision check faster.
+        make the collision check and the sampling of the initial positions
+        faster. By default, the side of a subvoxel is the square root of the
+        mean area of the triangles, and the voxel contains at most about 2**23
+        subvoxels.
     quiet : bool, optional
         If True, the function does not print its progress.
     perm_prob : float, optional
@@ -190,9 +187,10 @@ def mesh(
             raise ValueError("`init_pos` must be 'uniform', 'intra', or 'extra'.")
     else:
         init_pos = utils._array("init_pos", init_pos, ("n_walkers", 3))
-    n_sv = utils._array("n_sv", n_sv, (3,), np.int64)
-    if np.any(n_sv < 1):
-        raise ValueError("`n_sv` must be positive.")
+    if n_sv is not None:
+        n_sv = utils._array("n_sv", n_sv, (3,), np.int64)
+        if np.any(n_sv < 1):
+            raise ValueError("`n_sv` must be positive.")
     quiet = utils._bool("quiet", quiet)
     perm_prob = utils._real("perm_prob", perm_prob)
     if not 0 <= perm_prob <= 1:
@@ -204,6 +202,11 @@ def mesh(
     if not quiet:
         print(f"Moved the vertices by {shift}")
     voxel_size = np.max(vertices, axis=0) + padding
+    if n_sv is None:
+        edges = vertices[faces[:, 1:]] - vertices[faces[:, :1]]
+        area = np.linalg.norm(np.cross(edges[:, 0], edges[:, 1]), axis=1).sum() / 2
+        side = max(np.sqrt(area / len(faces)), np.cbrt(np.prod(voxel_size) / 2**23))
+        n_sv = np.maximum(1, np.ceil(voxel_size / side)).astype(np.int64)
     if not periodic:  # Add the voxel boundaries to the triangles
         voxel_vertices, voxel_faces = _aabb_to_mesh(np.zeros(3), voxel_size)
         faces = np.vstack((faces, voxel_faces + len(vertices)))
@@ -269,26 +272,20 @@ def _triangle_box_overlap(triangles, boxes):
 
 
 def _mesh_space_subdivision(vertices, faces, voxel_size, n_sv):
-    """Return the subvoxel boundaries and the triangles of each subvoxel."""
-    edges = [np.linspace(0, voxel_size[i], n_sv[i] + 1) for i in range(3)]
+    """Return the triangles of each subvoxel and their offsets in that array."""
+    sv_size = voxel_size / n_sv
     sv_triangles = []
     sv_indices = []
     for start in range(0, len(faces), 2**16):
         triangles = vertices[faces[start : start + 2**16]]
 
-        # Find the subvoxels that the bounding box of each triangle overlaps
-        lls = np.zeros((len(triangles), 3), dtype=np.int64)
-        uls = np.zeros((len(triangles), 3), dtype=np.int64)
-        for i in range(3):
-            ll = np.searchsorted(edges[i], triangles[:, :, i].min(axis=1), "right")
-            ul = np.searchsorted(edges[i], triangles[:, :, i].max(axis=1), "left")
-            ll = np.clip(ll - 1, 0, n_sv[i])
-            ul = np.clip(ul, 0, n_sv[i])
-            flat = ll == ul  # Use one subvoxel for a flat bounding box
-            ul[flat & (ll < n_sv[i])] += 1
-            ll[flat & (ll == n_sv[i])] -= 1
-            lls[:, i] = ll
-            uls[:, i] = ul
+        # Find the subvoxels that the bounding box of each triangle overlaps. The
+        # kernels find the subvoxel of a position in the same way, so a subvoxel
+        # contains its lower faces.
+        lls = np.floor(triangles.min(axis=1) / sv_size).astype(np.int64)
+        uls = np.floor(triangles.max(axis=1) / sv_size).astype(np.int64)
+        lls = np.clip(lls, 0, n_sv - 1)
+        uls = np.clip(uls + 1, 1, n_sv)
 
         # Test each triangle against each subvoxel in its bounding box
         n = uls - lls
@@ -296,28 +293,23 @@ def _mesh_space_subdivision(vertices, faces, voxel_size, n_sv):
         triangle = np.repeat(np.arange(len(triangles)), counts)
         k = np.arange(np.sum(counts)) - np.repeat(np.cumsum(counts) - counts, counts)
         n = n[triangle]
-        x = lls[triangle, 0] + k // (n[:, 1] * n[:, 2])
-        y = lls[triangle, 1] + k // n[:, 2] % n[:, 1]
-        z = lls[triangle, 2] + k % n[:, 2]
-        boxes = np.stack(
-            (
-                np.stack((edges[0][x], edges[1][y], edges[2][z]), axis=1),
-                np.stack((edges[0][x + 1], edges[1][y + 1], edges[2][z + 1]), axis=1),
-            ),
-            axis=1,
+        sv = lls[triangle] + np.stack(
+            (k // (n[:, 1] * n[:, 2]), k // n[:, 2] % n[:, 1], k % n[:, 2]), axis=1
         )
+        # Enlarge the boxes so that rounding errors do not separate a triangle
+        # that touches a face
+        boxes = np.stack((sv - 1e-6, sv + 1 + 1e-6), axis=1) * sv_size
         overlap = _triangle_box_overlap(triangles[triangle], boxes)
         sv_triangles.append(start + triangle[overlap])
-        sv_indices.append((x * n_sv[1] * n_sv[2] + y * n_sv[2] + z)[overlap])
+        sv_indices.append(np.ravel_multi_index(sv[overlap].T, n_sv))
 
     # Sort the triangles by subvoxel
     sv_triangles = np.concatenate(sv_triangles)
     sv_indices = np.concatenate(sv_indices)
-    order = np.argsort(sv_indices, kind="stable")
-    triangle_indices = sv_triangles[order].astype(np.int64)
-    ends = np.cumsum(np.bincount(sv_indices, minlength=np.prod(n_sv)))
-    subvoxel_indices = np.stack((ends - np.diff(ends, prepend=0), ends), axis=1)
-    return *edges, triangle_indices, subvoxel_indices.astype(np.int64)
+    triangle_indices = sv_triangles[np.argsort(sv_indices, kind="stable")]
+    counts = np.bincount(sv_indices, minlength=np.prod(n_sv))
+    subvoxel_offsets = np.concatenate(([0], np.cumsum(counts)))
+    return triangle_indices.astype(np.int64), subvoxel_offsets.astype(np.int64)
 
 
 def _aabb_to_mesh(a, b):

@@ -327,6 +327,15 @@ check.
     after. The first mesh does not wait for the Numba compilation (benchmark
     `mesh_periodic` preparation: 2.68 s before, 0.09 s after). The benchmark
     signals are bit-identical. Numba is not a dependency any more.
+- [x] Choose the subvoxels from the mesh and sample the mesh positions from
+  candidate subvoxels.
+  - Evidence: the default subvoxel side is the square root of the mean
+    triangle area (at most about 2^23 subvoxels). The kernels find a subvoxel
+    with `floor`. One ray in each column classifies the subvoxels without
+    triangles, and each walker samples from the other subvoxels. Neuron mesh:
+    10^5 'intra' positions 37.7 s before, 0.08 s after; walk 10.51 ns before,
+    4.46 ns after per walker step. The positions agree with the old sampler
+    (chi-squared over 8 seeds). Benchmark max |z| 1.05.
 - [ ] Deferred to a later release: Mesh traversal: compare a uniform grid
   with 3D-DDA traversal and a bounding volume hierarchy. Examine the memory
   per triangle and the scaling to large meshes.

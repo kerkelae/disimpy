@@ -26,7 +26,7 @@ class _Substrate:
             self.periodic = kwargs["periodic"]
             self.init_pos = kwargs["init_pos"]
             self.n_sv = kwargs["n_sv"]
-            self.perm_prob = kwargs["perm_prob"]
+            self.permeability = kwargs["permeability"]
             if not kwargs["quiet"]:
                 print("Dividing the mesh into subvoxels")
             self.triangle_indices, self.subvoxel_offsets = _mesh_space_subdivision(
@@ -127,7 +127,7 @@ def mesh(
     init_pos="uniform",
     n_sv=None,
     quiet=False,
-    perm_prob=0,
+    permeability=0,
 ):
     """Return a substrate object for diffusion restricted by a triangular mesh.
     The voxel is the axis-aligned bounding box of the triangles plus
@@ -167,12 +167,13 @@ def mesh(
         subvoxels.
     quiet : bool, optional
         If True, the function does not print its progress.
-    perm_prob : float, optional
-        Probability that a walker goes through a triangle when it hits it.
-        The voxel boundaries of a non-periodic mesh are impermeable. The
-        probability applies to each collision. Thus, for a constant
-        `perm_prob`, the permeability of the membrane increases approximately
-        in proportion to 1 / sqrt(`dt`) as `dt` decreases.
+    permeability : float, optional
+        Permeability of the triangles in m/s. A walker that hits a triangle
+        goes through it with the probability p = x / (1 + x), where
+        x = 2 * `permeability` * l / (3 * `diffusivity`), and
+        l = sqrt(6 * `diffusivity` * `dt`) is the step length. The relation
+        is accurate if p << 1. The simulation gives a warning if p > 0.05.
+        The voxel boundaries of a non-periodic mesh are impermeable.
 
     Returns
     -------
@@ -199,9 +200,9 @@ def mesh(
         if np.any(n_sv < 1):
             raise ValueError("`n_sv` must be positive.")
     quiet = utils._bool("quiet", quiet)
-    perm_prob = utils._real("perm_prob", perm_prob)
-    if not 0 <= perm_prob <= 1:
-        raise ValueError("`perm_prob` must be from 0 to 1.")
+    permeability = utils._real("permeability", permeability)
+    if permeability < 0:
+        raise ValueError("`permeability` must not be negative.")
     if not quiet:
         print("Aligning the corner of the simulated voxel with the origin")
     shift = -np.min(vertices, axis=0) + padding
@@ -229,7 +230,7 @@ def mesh(
         periodic=periodic,
         init_pos=init_pos,
         quiet=quiet,
-        perm_prob=perm_prob,
+        permeability=permeability,
     )
     return substrate
 

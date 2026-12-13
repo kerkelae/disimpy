@@ -107,9 +107,9 @@ def test_mesh():
         (dict(n_sv=np.zeros((3, 3), dtype=int)), ValueError),
         (dict(n_sv=np.ones(3)), TypeError),
         (dict(n_sv=np.zeros(3, dtype=int)), ValueError),
-        (dict(perm_prob="t"), TypeError),
-        (dict(perm_prob=-5.3), ValueError),
-        (dict(perm_prob=1.00002), ValueError),
+        (dict(permeability="t"), TypeError),
+        (dict(permeability=-1e-5), ValueError),
+        (dict(permeability=np.inf), ValueError),
         (dict(vertices=np.eye(3) * [1, 1, 0], faces=np.array([[0, 1, 2]])), ValueError),
     ]:
         npt.assert_raises(
@@ -122,7 +122,7 @@ def test_mesh():
     for kwargs in [
         dict(),
         dict(vertices=vertices.astype(np.float32), faces=faces.astype(np.int32)),
-        dict(padding=[1e-6, 0, 0], n_sv=[5, 5, 5], perm_prob=1),
+        dict(padding=[1e-6, 0, 0], n_sv=[5, 5, 5], permeability=1e-5),
         dict(init_pos=np.zeros((10, 3), dtype=int)),
     ]:
         substrate = substrates.mesh(

@@ -563,7 +563,7 @@ def _cuda_step_ellipsoid(r0, step, step_l, seed, walker, t, args):
 @cuda.jit(device=True)
 def _cuda_step_mesh(r0, step, step_l, seed, walker, t, args):
     """Take one step in a mesh. Return True after `max_iter` collisions."""
-    mesh, voxel_size, max_iter, epsilon, perm_prob = args
+    mesh, voxel_size, max_iter, epsilon, p_cross = args
     # Triangles from `n_membrane` are the boundaries of the voxel
     vertices, faces, triangle_indices, subvoxel_offsets, n_sv, sv_size, n_membrane = (
         mesh
@@ -635,7 +635,7 @@ def _cuda_step_mesh(r0, step, step_l, seed, walker, t, args):
             _cuda_get_triangle(closest_triangle_index, vertices, faces, triangle)
             _cuda_triangle_normal(triangle, normal)
             a, b, _, _ = _philox(walker, t, iter_idx, 0, seed)
-            reflect = closest_triangle_index >= n_membrane or perm_prob < _uniform(a, b)
+            reflect = closest_triangle_index >= n_membrane or p_cross < _uniform(a, b)
             if not reflect and n_membrane < faces.shape[0]:
                 # A membrane on a boundary of a non-periodic voxel reflects
                 for i in range(3):
@@ -907,13 +907,24 @@ def simulation(
                 raise ValueError("The initial positions must be in the voxel.")
             # The collision check does not detect a boundary at distance 0
             positions = np.clip(positions, epsilon, substrate.voxel_size - epsilon)
+        x = 2 * substrate.permeability * step_l / (3 * diffusivity)
+        p_cross = x / (1 + x)
+        if p_cross > 0.05:
+            warnings.warn(
+                f"The crossing probability of the membranes is {p_cross:.2g}. "
+                "The relation between the permeability and the crossing "
+                "probability is accurate only if the probability is much smaller "
+                "than 1. Use a smaller `dt`.",
+                RuntimeWarning,
+                stacklevel=2,
+            )
         kernel = _cuda_kernel_mesh
         args = (
             _mesh_args(substrate, stream),
             cuda.to_device(substrate.voxel_size, stream=stream),
             max_iter,
             epsilon,
-            substrate.perm_prob,
+            p_cross,
         )
 
     else:

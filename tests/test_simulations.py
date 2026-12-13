@@ -848,7 +848,9 @@ def test_simulation_validation():
         dict(diffusivity=np.float32(2e-9)),
         dict(gradient=gradient.tolist(), dt=dt),
     ]:
-        npt.assert_almost_equal(simulations.simulation(**(args | kwargs)), signals)
+        npt.assert_allclose(
+            simulations.simulation(**(args | kwargs)), signals, rtol=1e-5
+        )
 
 
 def test_coarse_gradient_signal():
@@ -933,6 +935,7 @@ def test_cylinder_diffusion(tmp_path):
         trajectories = np.load(traj_file)
         max_pos = np.max(np.linalg.norm(trajectories[..., 1::], axis=2))
         npt.assert_equal(max_pos < radius, True)
+        npt.assert_allclose(max_pos, radius, rtol=1e-3)
 
     # Signal compared to misst
     n_s = int(1e5)

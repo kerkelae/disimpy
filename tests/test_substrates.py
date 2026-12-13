@@ -70,11 +70,16 @@ def test_ellipsoid():
     substrate = substrates.ellipsoid(semiaxes)
     npt.assert_equal(substrate.type, "ellipsoid")
     npt.assert_equal(substrate.semiaxes, semiaxes)
-    npt.assert_equal(substrate.R, np.eye(3))
+    npt.assert_allclose(substrate.R, np.eye(3), atol=1e-15)
     R = np.array([[0, -1, 0], [1, 0, 0], [0, 0, 1]])
     substrate = substrates.ellipsoid([5, 1, 10], R)
     npt.assert_equal(substrate.semiaxes, np.array([5.0, 1, 10]))
-    npt.assert_equal(substrate.R, R.astype(float))
+    npt.assert_allclose(substrate.R, R, atol=1e-15)
+    substrate = substrates.ellipsoid(semiaxes)
+    substrate.R[:] = 0
+    npt.assert_allclose(substrates.ellipsoid(semiaxes).R, np.eye(3), atol=1e-15)
+    semiaxes[:] = 1
+    npt.assert_equal(substrate.semiaxes, np.array([5e-6, 1e-6, 10e-6]))
 
 
 def test_mesh():
@@ -126,6 +131,11 @@ def test_mesh():
         npt.assert_equal(substrate.type, "mesh")
         npt.assert_equal(substrate.vertices.dtype, np.float64)
         npt.assert_equal(substrate.faces.dtype, np.int64)
+        npt.assert_equal(np.shares_memory(substrate.faces, faces), False)
+    init_pos = np.zeros((10, 3))
+    substrate = substrates.mesh(vertices, faces, True, init_pos=init_pos, quiet=True)
+    init_pos[:] = 1
+    npt.assert_equal(substrate.init_pos, 0)
 
 
 def test__triangle_box_overlap():
@@ -138,6 +148,7 @@ def test__triangle_box_overlap():
                 [0.25125724, 0.00087658, 0.66026559],
                 [0.8319006, 0.52731735, 0.22859846],
             ],
+            [[1.25, 0.14, 0.59], [1.57, -0.07, 0.95], [1.94, -0.43, 0.77]],
         ]
     )
     boxes = np.array(
@@ -148,10 +159,11 @@ def test__triangle_box_overlap():
                 [0.33109806, 0.16637023, 0.91545459],
                 [0.79806038, 0.83915475, 0.38118002],
             ],
+            [[0, 0, 0], [1, 1, 1]],
         ]
     )
     npt.assert_equal(
-        substrates._triangle_box_overlap(triangles, boxes), [False, False, True]
+        substrates._triangle_box_overlap(triangles, boxes), [False, False, True, False]
     )
 
 

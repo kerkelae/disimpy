@@ -158,8 +158,7 @@ def rotate_gradient(gradient, Rs):
     """
     gradient = utils._array("gradient", gradient, ("n_measurements", "n_t", 3))
     Rs = utils._array("Rs", Rs, (len(gradient), 3, 3))
-    for i, R in enumerate(Rs):
-        utils._rotation(f"Rs[{i}]", R)
+    Rs = np.array([utils._rotation(f"Rs[{i}]", R) for i, R in enumerate(Rs)])
     return np.einsum("mij,mtj->mti", Rs, gradient)
 
 
@@ -252,7 +251,7 @@ def load_camino_scheme_file(path):
             raise ValueError(
                 "The scheme file must start with 'VERSION: GRADIENT_WAVEFORM'."
             )
-    scheme = np.loadtxt(path, skiprows=1)
+    scheme = np.loadtxt(path, skiprows=1, ndmin=2)
     dts = scheme[:, 1]
     if len(set(dts)) != 1:
         raise ValueError("All rows of the scheme file must have the same `dt`.")

@@ -20,3 +20,22 @@ def test_add_noise_to_data():
         ),
         True,
     )
+
+
+def test_add_noise_to_data_validation():
+    for kwargs, error in [
+        (dict(data="d"), TypeError),
+        (dict(data=[1, np.nan]), ValueError),
+        (dict(sigma="s"), TypeError),
+        (dict(sigma=-0.1), ValueError),
+        (dict(sigma=np.nan), ValueError),
+        (dict(seed=0.5), TypeError),
+        (dict(seed=True), TypeError),
+        (dict(seed=2**32), ValueError),
+    ]:
+        npt.assert_raises(
+            error,
+            simulations.add_noise_to_data,
+            **(dict(data=np.ones(10), sigma=0.1) | kwargs),
+        )
+    npt.assert_equal(simulations.add_noise_to_data([1, 2], 0, seed=0), [1, 2])

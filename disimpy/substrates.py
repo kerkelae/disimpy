@@ -244,7 +244,7 @@ def _triangle_box_overlap(triangles, boxes):
     v = triangles - c[:, np.newaxis]
 
     # Test the bounding boxes of the triangles against the boxes
-    separated = np.all(v.min(axis=1) > h, axis=1) | np.all(v.max(axis=1) < -h, axis=1)
+    separated = np.any(v.min(axis=1) > h, axis=1) | np.any(v.max(axis=1) < -h, axis=1)
 
     # Test the planes of the triangles against the boxes
     f = v[:, [1, 2, 0]] - v

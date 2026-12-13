@@ -7,7 +7,15 @@ import time
 import warnings
 
 import numpy as np
-from numba_cuda_mlir import cuda
+from cuda.pathfinder import DynamicLibNotFoundError
+
+try:
+    from numba_cuda_mlir import cuda
+except DynamicLibNotFoundError:
+    raise ImportError(
+        "Disimpy did not find the CUDA libraries. Install disimpy with the `cu12` "
+        'or the `cu13` extra, for example `pip install "disimpy[cu13]"`.'
+    ) from None
 from numba_cuda_mlir.cuda import float64, int64, uint32, uint64
 
 from . import substrates, utils
@@ -586,19 +594,19 @@ def _cuda_step_mesh(r0, step, step_l, seed, walker, t, args):
         for x in range(lls[0], uls[0]):
             shifts[0] = 0
             if x < 0 or x >= n_sv[0]:
-                shift = math.floor(x / n_sv[0])
+                shift = x // n_sv[0]
                 x -= shift * n_sv[0]
                 shifts[0] = shift * voxel_size[0]
             for y in range(lls[1], uls[1]):
                 shifts[1] = 0
                 if y < 0 or y >= n_sv[1]:
-                    shift = math.floor(y / n_sv[1])
+                    shift = y // n_sv[1]
                     y -= shift * n_sv[1]
                     shifts[1] = shift * voxel_size[1]
                 for z in range(lls[2], uls[2]):
                     shifts[2] = 0
                     if z < 0 or z >= n_sv[2]:
-                        shift = math.floor(z / n_sv[2])
+                        shift = z // n_sv[2]
                         z -= shift * n_sv[2]
                         shifts[2] = shift * voxel_size[2]
 
@@ -684,6 +692,14 @@ def add_noise_to_data(data, sigma, seed=None):
     noisy_data : numpy.ndarray
         Data with noise, with the shape of `data`.
     """
+    data = utils._array("data", data, (None,) * np.ndim(data))
+    sigma = utils._real("sigma", sigma)
+    if sigma < 0:
+        raise ValueError("`sigma` must not be negative.")
+    if seed is not None:
+        seed = utils._integer("seed", seed)
+        if not 0 <= seed < 2**32:
+            raise ValueError("`seed` must be from 0 to 2**32 - 1.")
     rng = np.random.default_rng(seed)
     noisy_data = np.abs(
         data
@@ -741,7 +757,8 @@ def simulation(
     quiet : bool, optional
         If True, the function does not print its progress.
     cuda_bs : int, optional
-        Number of threads in a CUDA block, from 1 to 1024.
+        Number of threads in a CUDA block, from 1 to 1024. The launch fails
+        if the block needs more registers than the GPU has.
     max_iter : int, optional
         Maximum number of collisions of a walker in one time step.
         The signal of a walker that exceeds it is NaN, and the sum does not

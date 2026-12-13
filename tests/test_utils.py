@@ -22,3 +22,21 @@ def test_vec2vec_rotmat():
         a /= np.linalg.norm(a)
         b /= np.linalg.norm(b)
         npt.assert_array_almost_equal(a, b)
+
+
+def test_vec2vec_rotmat_parallel():
+    rng = np.random.default_rng(SEED)
+    for _ in range(1000):
+        v = rng.random(3) - 0.5
+        v /= np.linalg.norm(v)
+        for k in [v, -v, v + 1e-9 * rng.random(3), -v + 1e-9 * rng.random(3)]:
+            R = utils.vec2vec_rotmat(v, k)
+            npt.assert_allclose(R @ R.T, np.eye(3), atol=1e-12)
+            npt.assert_allclose(np.linalg.det(R), 1)
+            npt.assert_allclose(R @ v, k / np.linalg.norm(k), atol=1e-6)
+
+
+def test__rotation():
+    c = np.cos(np.pi / 4)
+    R = np.array([[c, -c, 0], [c, c, 0], [0, 0, 1]])
+    npt.assert_allclose(utils._rotation("R", np.round(R, 5)), R, atol=1e-15)

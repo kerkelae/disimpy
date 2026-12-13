@@ -33,6 +33,10 @@ Changes to the API
 - ``substrates.mesh``: the default of ``n_sv`` is None, which sets the side
   of a subvoxel to the square root of the mean area of the triangles. Before,
   the default was 50 subvoxels along each axis.
+- ``substrates.mesh``: ``init_pos='intra'`` and ``'extra'`` raise
+  ``ValueError`` if the surface has an open edge that is not on a voxel face
+  normal to the y-axis or the z-axis. Before, the sampling could put walkers
+  on the wrong side of the surface or not stop.
 - The cylinder substrate stores ``R``, which rotates from the cylinder frame
   to the lab frame, as for the ellipsoid.
 - Wrong inputs raise ``TypeError`` or ``ValueError`` with a clear message.

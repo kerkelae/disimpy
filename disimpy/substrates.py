@@ -154,7 +154,13 @@ def mesh(
         (n_walkers, 3) in m, or 'uniform', 'intra', or 'extra'. 'uniform'
         samples the positions from a uniform distribution in the voxel.
         'intra' and 'extra' sample the positions from a uniform distribution
-        inside or outside the surface. They need a closed surface.
+        inside or outside the surface. A position is inside if a ray from it
+        along the x-axis crosses the surface an odd number of times. Thus, the
+        overlap of two closed surfaces is outside, and the space between two
+        nested closed surfaces is inside. 'intra' and 'extra' need a surface
+        in which each edge is shared by an even number of triangles. Only the
+        edges on the voxel faces normal to the y-axis or the z-axis can be
+        open.
     n_sv : numpy.ndarray, optional
         Number of subvoxels along each axis with shape (3,). The subvoxels
         make the collision check and the sampling of the initial positions
@@ -202,6 +208,26 @@ def mesh(
     if not quiet:
         print(f"Moved the vertices by {shift}")
     voxel_size = np.max(vertices, axis=0) + padding
+    if np.any(voxel_size <= 0):
+        raise ValueError("The voxel must have a positive size along each axis.")
+    if isinstance(init_pos, str) and init_pos != "uniform":
+        # Merge the vertices that differ only by rounding errors
+        coords, merged = np.unique(
+            np.round(vertices / voxel_size, 9), axis=0, return_inverse=True
+        )
+        edges = merged.ravel()[faces[:, [0, 1, 1, 2, 2, 0]]].reshape(-1, 2)
+        edges = np.sort(edges, axis=1)
+        edges, counts = np.unique(
+            edges[edges[:, 0] != edges[:, 1]], axis=0, return_counts=True
+        )
+        ends = coords[edges[counts % 2 == 1]]
+        on_face = (ends[:, 0, 1:] == ends[:, 1, 1:]) & np.isin(ends[:, 0, 1:], (0, 1))
+        if not np.all(np.any(on_face, axis=1)):
+            raise ValueError(
+                "`init_pos` must be 'uniform' or an array if the surface has open "
+                "edges that are not on the voxel faces normal to the y-axis or "
+                "the z-axis."
+            )
     if n_sv is None:
         edges = vertices[faces[:, 1:]] - vertices[faces[:, :1]]
         area = np.linalg.norm(np.cross(edges[:, 0], edges[:, 1]), axis=1).sum() / 2

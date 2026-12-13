@@ -81,7 +81,12 @@ def calc_q(gradient, dt):
 
 
 def calc_b(gradient, dt):
-    """Calculate the b-values with the trapezoidal rule.
+    """Calculate the b-values of the phases that the simulation calculates.
+    The simulation adds the phases at the time points with the weights of the
+    trapezoidal rule. Thus, the b-value is the sum of `dt * |q_s|**2` over the
+    time steps `s`, where `q_s` is the gamma-weighted trapezoidal sum of the
+    gradient from time point 0 to time point `s`. The b-value converges to the
+    integral of `|q(t)|**2` as `dt` decreases.
 
     Parameters
     ----------
@@ -95,8 +100,14 @@ def calc_b(gradient, dt):
     b : numpy.ndarray
         b-values with shape (n_measurements,) in s/m^2.
     """
-    q = calc_q(gradient, dt)
-    b = np.trapezoid(np.linalg.norm(q, axis=2) ** 2, axis=1, dx=dt)
+    gradient = utils._array("gradient", gradient, ("n_measurements", "n_t", 3))
+    dt = utils._real("dt", dt)
+    if dt <= 0:
+        raise ValueError("`dt` must be positive.")
+    w = np.ones(gradient.shape[1])
+    w[[0, -1]] = 0.5
+    q = GAMMA * dt * np.cumsum(w[:, np.newaxis] * gradient, axis=1)[:, :-1]
+    b = dt * np.sum(q**2, axis=(1, 2))
     return b
 
 

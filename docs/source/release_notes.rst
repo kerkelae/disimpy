@@ -50,8 +50,14 @@ Corrections
   did one step too many. A trajectory has n_t time points (before: n_t + 1).
   The gradient array must have at least 2 time points.
 - ``gradients.pgse`` makes the waveform directly, so each pulse has the
-  correct area. The b-value error is 4e-6 with 1000 time points (before:
+  correct area. The b-value error is 2e-6 with 1000 time points (before:
   8e-3).
+- ``gradients.calc_b`` calculates the b-value of the phases that the
+  simulation calculates. Thus, the signal of free diffusion is
+  exp(-b * D) to the second order in b also on a coarse time grid. Before,
+  the b-value of a balanced gradient with 3 time points was half of the
+  correct value, and with 2 time points it was 0. With 1000 time points,
+  the difference is 3e-6.
 - Non-periodic meshes: the voxel boundaries are impermeable, also if
   ``perm_prob`` is more than 0, and walkers that start on the boundaries stay
   in the voxel. A permeable membrane on a voxel boundary reflects the

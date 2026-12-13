@@ -27,8 +27,10 @@ def test_interpolate_gradient():
     npt.assert_almost_equal(interp_dt, dt * gradient.shape[1] / n_t)
     npt.assert_almost_equal(np.max(interp_g), np.max(gradient))
     npt.assert_almost_equal(np.min(interp_g), np.min(gradient))
-    npt.assert_almost_equal(
-        gradients.calc_b(interp_g, interp_dt) / gradients.calc_b(gradient, dt), 1
+    npt.assert_allclose(
+        gradients.calc_b(interp_g, interp_dt) / gradients.calc_b(gradient, dt),
+        1,
+        rtol=1e-5,
     )
 
 
@@ -46,7 +48,15 @@ def test_calc_q():
 def test_calc_b():
     gradient, dt = example_gradient()
     b = gradients.calc_b(gradient, dt)
-    npt.assert_almost_equal(b / 1.07507347e10, 1)
+    npt.assert_almost_equal(b / 1.07507715e10, 1)
+    # The b-value is the variance of the phases of the walkers divided by 2 * D
+    # for the coarsest waveforms
+    dt = 1e-3
+    for waveform, desired in [([1, -1], 1 / 4), ([1, 0, -1], 1 / 2)]:
+        gradient = np.array(waveform, dtype=float)[None, :, None] * [1, 0, 0]
+        npt.assert_allclose(
+            gradients.calc_b(gradient, dt), desired * gradients.GAMMA**2 * dt**3
+        )
 
 
 def test_set_b():

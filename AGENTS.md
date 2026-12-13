@@ -45,8 +45,8 @@ Update this file when the layout or the commands change.
 - Do not add a dependency without a clear need.
 - Justify each change to the public API or to an algorithm in the pull request.
 - Seeded results can change. Show that the new results are correct.
-- Run the GPU tests on a physical NVIDIA GPU before you request a review. CI
-  runs only the CPU tests.
+- Run all tests on a physical NVIDIA GPU before you request a review. CI
+  does not run the tests.
 - Support each performance claim with measurements before and after the change
   on the same GPU, and with a numerical regression check.
 

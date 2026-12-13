@@ -80,6 +80,9 @@ anything by running all tests:
 
    python -m pytest
 
+The simulation tests need an NVIDIA GPU. CI does not run the tests, so run
+them before you open a pull request.
+
 Documentation
 #############
 

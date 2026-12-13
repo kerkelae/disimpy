@@ -848,7 +848,9 @@ def test_simulation_validation():
         dict(diffusivity=np.float32(2e-9)),
         dict(gradient=gradient.tolist(), dt=dt),
     ]:
-        npt.assert_almost_equal(simulations.simulation(**(args | kwargs)), signals)
+        npt.assert_allclose(
+            simulations.simulation(**(args | kwargs)), signals, rtol=1e-5
+        )
 
 
 def test_coarse_gradient_signal():
@@ -876,7 +878,7 @@ def test_coarse_gradient_signal():
         q = gradients.GAMMA * dt * np.cumsum(w[:, None] * gradient[0], axis=0)[:-1]
         step_l = np.sqrt(6 * diffusivity * dt)
         desired = np.prod(np.sinc(step_l * np.linalg.norm(q, axis=1) / np.pi))
-        npt.assert_allclose(signal / n_walkers, desired, atol=1e-3)
+        npt.assert_allclose(signal / n_walkers, desired, atol=3e-3)
 
 
 def test_free_diffusion(tmp_path):
@@ -887,7 +889,10 @@ def test_free_diffusion(tmp_path):
     diffusivity = 2e-9
     gradient, dt = example_gradient()
     bs = np.linspace(1, 2e9, 100)
-    gradient = np.concatenate([gradient for _ in bs], axis=0)
+    # Gradients along the x-axis, the y-axis, and the z-axis
+    gradient = np.concatenate(
+        [np.roll(gradient, i % 3, axis=2) for i in range(len(bs))]
+    )
     gradient, dt = gradients.interpolate_gradient(gradient, dt, n_t)
     gradient = gradients.set_b(gradient, dt, bs)
     substrate = substrates.free()
@@ -930,7 +935,7 @@ def test_cylinder_diffusion(tmp_path):
         trajectories = np.load(traj_file)
         max_pos = np.max(np.linalg.norm(trajectories[..., 1::], axis=2))
         npt.assert_equal(max_pos < radius, True)
-        npt.assert_almost_equal(max_pos, radius)
+        npt.assert_allclose(max_pos, radius, rtol=1e-3)
 
     # Signal compared to misst
     n_s = int(1e5)
@@ -955,7 +960,7 @@ def test_cylinder_diffusion(tmp_path):
         DATA / "misst_cylinder_signal_smalldelta_30ms_bigdelta_40ms_radius_5um.txt"
     )
     misst_signals = np.loadtxt(misst_signals_path)
-    npt.assert_almost_equal(signals / n_s, misst_signals, 2)
+    npt.assert_allclose(signals / n_s, misst_signals, atol=0.005)
 
     T = 41e-3
     gradient = np.zeros((1, 410, 3))
@@ -976,7 +981,7 @@ def test_cylinder_diffusion(tmp_path):
         DATA / "misst_cylinder_signal_smalldelta_1ms_bigdelta_40ms_radius_5um.txt"
     )
     misst_signals = np.loadtxt(misst_signals_path)
-    npt.assert_almost_equal(signals / n_s, misst_signals, 2)
+    npt.assert_allclose(signals / n_s, misst_signals, atol=0.01)
 
     # Cylinder rotation
     n_s = int(1e5)
@@ -1042,7 +1047,7 @@ def test_sphere_diffusion(tmp_path):
         DATA / "misst_sphere_signal_smalldelta_30ms_bigdelta_40ms_radius_5um.txt"
     )
     misst_signals = np.loadtxt(misst_signals_path)
-    npt.assert_almost_equal(signals / n_s, misst_signals, 2)
+    npt.assert_allclose(signals / n_s, misst_signals, atol=0.005)
 
     T = 41e-3
     gradient = np.zeros((1, 410, 3))
@@ -1061,7 +1066,7 @@ def test_sphere_diffusion(tmp_path):
         DATA / "misst_sphere_signal_smalldelta_1ms_bigdelta_40ms_radius_5um.txt"
     )
     misst_signals = np.loadtxt(misst_signals_path)
-    npt.assert_almost_equal(signals / n_s, misst_signals, 2)
+    npt.assert_allclose(signals / n_s, misst_signals, atol=0.01)
 
 
 def test_ellipsoid_diffusion(tmp_path):

@@ -675,7 +675,7 @@ def test_permeable_mesh_voxel_boundaries():
     gradient, dt = example_gradient()
     for vertices, faces in [(mesh["vertices"], mesh["faces"]), box]:
         substrate = substrates.mesh(
-            vertices, faces, periodic=False, permeability=1.0, quiet=True
+            vertices, faces, periodic=False, permeability=1e6, quiet=True
         )
         with pytest.warns(RuntimeWarning, match="crossing probability"):
             _, positions = simulations.simulation(

@@ -912,8 +912,9 @@ def simulation(
         if p_cross > 0.05:
             warnings.warn(
                 f"The crossing probability of the membranes is {p_cross:.2g}. "
-                "The permeability is accurate only if the probability is much "
-                "smaller than 1. Use a smaller `dt`.",
+                "The relation between the permeability and the crossing "
+                "probability is accurate only if the probability is much smaller "
+                "than 1. Use a smaller `dt`.",
                 RuntimeWarning,
                 stacklevel=2,
             )

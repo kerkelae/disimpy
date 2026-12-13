@@ -36,9 +36,11 @@ Changes to the API
 - ``substrates.mesh``: ``permeability`` replaces ``perm_prob``. It is the
   membrane permeability in m/s. The simulation calculates the crossing
   probability from the permeability, the diffusivity, and the time step.
-  Thus, the permeability does not depend on ``dt``. Before, ``perm_prob``
-  was the crossing probability, and the permeability increased in proportion
-  to 1 / sqrt(``dt``).
+  Thus, the permeability does not depend on ``dt`` if the crossing
+  probability is much smaller than 1. The simulation gives a warning if the
+  probability is more than 0.05. Before, ``perm_prob`` was the crossing
+  probability, and the permeability increased in proportion to
+  1 / sqrt(``dt``).
 - Mesh sampling with ``init_pos='intra'`` or ``'extra'`` raises
   ``ValueError`` if the surface has an open edge that is not on a voxel face
   normal to the y-axis or the z-axis, or if the sampled space is empty.

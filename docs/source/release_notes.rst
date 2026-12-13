@@ -62,16 +62,20 @@ Corrections
 Performance
 ***********
 
-On an NVIDIA RTX 5070 Laptop GPU, with 1000 time points and 100
-measurements, the time for each walker step is (in brackets: before the
-performance changes of this release):
+On an NVIDIA RTX 5070 Laptop GPU, in the benchmark scenarios with 1000 time
+points and 100 measurements, the time for each walker step is (in brackets:
+version 0.3):
 
-- Free diffusion, 10^6 walkers: 1.85 ns (7.05 ns).
-- Cylinder, 10^6 walkers: 3.22 ns (8.00 ns).
-- Neuron mesh, 10^5 walkers: 4.46 ns (15.9 ns).
+- Free diffusion, 10^6 walkers: 3.06 ns (8.21 ns).
+- Cylinder, 10^6 walkers: 4.16 ns (8.66 ns).
+- Neuron mesh, 10^5 walkers inside the mesh, including the sampling of the
+  initial positions: 91.2 ns (714 ns).
+
+To measure these values, use
+:code:`python benchmarks/run.py OUTPUT.json --scenarios free cylinder_long_pulse --n-walkers 1000000`
+and :code:`python benchmarks/run.py OUTPUT.json --scenarios mesh_neuron --n-walkers 100000`.
 
 The kernels do many time steps in each launch, and the GPU samples the initial
 positions and calculates the signals. Writing trajectories is 55 to 90 times
-faster. The mesh preparation is 2 to 4 times faster and does not need a
-compilation step. The sampling of 10^5 positions inside the neuron mesh takes
-0.08 s (38 s).
+faster. The mesh preparation does not need a compilation step. The sampling
+of 10^5 positions inside the neuron mesh takes 0.08 s (38 s).

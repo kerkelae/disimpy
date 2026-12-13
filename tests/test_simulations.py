@@ -473,6 +473,41 @@ def test__fill_mesh():
                 npt.assert_almost_equal(np.mean(points, axis=0), np.zeros(3))
 
 
+def test__fill_mesh_surface():
+    sphere = np.load(DATA / "sphere_mesh.npz")
+    cylinders = np.load(DATA / "cylinder_mesh_open.npz")
+    capped = np.load(DATA / "cylinder_mesh_closed.npz")
+    v, f = sphere["vertices"], sphere["faces"]
+    for vertices, faces, valid in [
+        (v, f, True),
+        (v, f[1:], False),
+        (v[f].reshape(-1, 3), np.arange(3 * len(f)).reshape(-1, 3), True),
+        (cylinders["vertices"], cylinders["faces"], True),
+        (cylinders["vertices"][:, [1, 2, 0]], cylinders["faces"], True),
+        (cylinders["vertices"][:, [2, 0, 1]], cylinders["faces"], False),
+        (capped["vertices"][:, [2, 0, 1]], capped["faces"], True),
+    ]:
+        for periodic in [True, False]:
+            substrate = substrates.mesh(vertices, faces, periodic, quiet=True)
+            for intra in [True, False]:
+                if valid:
+                    positions = simulations._fill_mesh(100, substrate, intra, SEED)
+                    npt.assert_equal(np.all(np.isfinite(positions)), True)
+                else:
+                    npt.assert_raises(
+                        ValueError, simulations._fill_mesh, 100, substrate, intra, SEED
+                    )
+    # The space inside a surface that is there twice is empty, and so is the
+    # space outside a surface on the voxel boundaries
+    box = substrates._aabb_to_mesh(np.zeros(3), np.full(3, 1e-5))
+    for vertices, faces, intra in [(v, np.vstack((f, f)), True), (*box, False)]:
+        substrate = substrates.mesh(vertices, faces, True, quiet=True)
+        simulations._fill_mesh(100, substrate, not intra, SEED)
+        npt.assert_raises(
+            ValueError, simulations._fill_mesh, 100, substrate, intra, SEED
+        )
+
+
 def test__fill_mesh_uniform():
     # Compare the sampled positions with rejection sampling from the voxel with
     # the same inside test. The positions inside both of two overlapping
@@ -593,16 +628,27 @@ def test_time_grid():
 
 
 def test_permeable_mesh_voxel_boundaries():
-    # The voxel boundaries of a non-periodic mesh are impermeable
+    # The voxel boundaries of a non-periodic mesh are impermeable, also where
+    # a permeable membrane is on them
     mesh = np.load(DATA / "sphere_mesh.npz")
-    substrate = substrates.mesh(
-        mesh["vertices"], mesh["faces"], periodic=False, perm_prob=1.0, quiet=True
-    )
+    box = substrates._aabb_to_mesh(np.zeros(3), np.full(3, 1e-5))
     gradient, dt = example_gradient()
-    _, positions = simulations.simulation(
-        int(1e4), 2e-9, gradient, dt, substrate, final_pos=True, quiet=True, seed=SEED
-    )
-    npt.assert_equal(np.all((positions > 0) & (positions < substrate.voxel_size)), True)
+    for vertices, faces in [(mesh["vertices"], mesh["faces"]), box]:
+        substrate = substrates.mesh(
+            vertices, faces, periodic=False, perm_prob=1.0, quiet=True
+        )
+        _, positions = simulations.simulation(
+            int(1e4),
+            2e-9,
+            gradient,
+            dt,
+            substrate,
+            final_pos=True,
+            quiet=True,
+            seed=SEED,
+        )
+        L = substrate.voxel_size
+        npt.assert_equal(np.all((positions > 0) & (positions < L)), True)
 
 
 def test_mesh_walkers_on_voxel_boundaries():
@@ -703,22 +749,6 @@ def test_seed():
             simulations.simulation(
                 int(1e3), 2e-9, gradient, dt, substrate, seed=seed, quiet=True
             )
-
-
-def test_add_noise_to_data():
-    data = np.ones(int(1e5))
-    for seed in [0, 1]:
-        npt.assert_equal(
-            simulations.add_noise_to_data(data, 0.1, seed=seed),
-            simulations.add_noise_to_data(data, 0.1, seed=seed),
-        )
-    npt.assert_equal(
-        np.all(
-            simulations.add_noise_to_data(data, 0.1)
-            != simulations.add_noise_to_data(data, 0.1)
-        ),
-        True,
-    )
 
 
 def test_no_warnings():

@@ -16,7 +16,6 @@ class _Substrate:
         elif self.type == "cylinder":
             self.radius = kwargs["radius"]
             self.orientation = kwargs["orientation"]
-            self.R = kwargs["R"]
         elif self.type == "ellipsoid":
             self.semiaxes = kwargs["semiaxes"]
             self.R = kwargs["R"]
@@ -70,8 +69,7 @@ def sphere(radius):
 
 def cylinder(radius, orientation):
     """Return a substrate object for diffusion in an infinite cylinder whose
-    axis goes through the origin. The substrate stores the rotation matrix `R`
-    from the cylinder frame, in which the axis is the x-axis, to the lab frame.
+    axis goes through the origin.
 
     Parameters
     ----------
@@ -92,8 +90,7 @@ def cylinder(radius, orientation):
     if np.all(orientation == 0):
         raise ValueError("`orientation` must not be zero.")
     orientation = orientation / np.linalg.norm(orientation)
-    R = utils.vec2vec_rotmat(np.array([1.0, 0, 0]), orientation)
-    substrate = _Substrate("cylinder", radius=radius, orientation=orientation, R=R)
+    substrate = _Substrate("cylinder", radius=radius, orientation=orientation)
     return substrate
 
 
@@ -160,7 +157,8 @@ def mesh(
         nested closed surfaces is inside. 'intra' and 'extra' need a surface
         in which each edge is shared by an even number of triangles. Only the
         edges on the voxel faces normal to the y-axis or the z-axis can be
-        open.
+        open. The check does not test if the openings on opposite faces of a
+        periodic voxel agree.
     n_sv : numpy.ndarray, optional
         Number of subvoxels along each axis with shape (3,). The subvoxels
         make the collision check and the sampling of the initial positions
@@ -171,7 +169,10 @@ def mesh(
         If True, the function does not print its progress.
     perm_prob : float, optional
         Probability that a walker goes through a triangle when it hits it.
-        The voxel boundaries of a non-periodic mesh are impermeable.
+        The voxel boundaries of a non-periodic mesh are impermeable. The
+        probability applies to each collision. Thus, for a constant
+        `perm_prob`, the permeability of the membrane increases approximately
+        in proportion to 1 / sqrt(`dt`) as `dt` decreases.
 
     Returns
     -------
@@ -210,24 +211,6 @@ def mesh(
     voxel_size = np.max(vertices, axis=0) + padding
     if np.any(voxel_size <= 0):
         raise ValueError("The voxel must have a positive size along each axis.")
-    if isinstance(init_pos, str) and init_pos != "uniform":
-        # Merge the vertices that differ only by rounding errors
-        coords, merged = np.unique(
-            np.round(vertices / voxel_size, 9), axis=0, return_inverse=True
-        )
-        edges = merged.ravel()[faces[:, [0, 1, 1, 2, 2, 0]]].reshape(-1, 2)
-        edges = np.sort(edges, axis=1)
-        edges, counts = np.unique(
-            edges[edges[:, 0] != edges[:, 1]], axis=0, return_counts=True
-        )
-        ends = coords[edges[counts % 2 == 1]]
-        on_face = (ends[:, 0, 1:] == ends[:, 1, 1:]) & np.isin(ends[:, 0, 1:], (0, 1))
-        if not np.all(np.any(on_face, axis=1)):
-            raise ValueError(
-                "`init_pos` must be 'uniform' or an array if the surface has open "
-                "edges that are not on the voxel faces normal to the y-axis or "
-                "the z-axis."
-            )
     if n_sv is None:
         edges = vertices[faces[:, 1:]] - vertices[faces[:, :1]]
         area = np.linalg.norm(np.cross(edges[:, 0], edges[:, 1]), axis=1).sum() / 2

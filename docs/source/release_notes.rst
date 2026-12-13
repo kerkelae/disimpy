@@ -33,12 +33,11 @@ Changes to the API
 - ``substrates.mesh``: the default of ``n_sv`` is None, which sets the side
   of a subvoxel to the square root of the mean area of the triangles. Before,
   the default was 50 subvoxels along each axis.
-- ``substrates.mesh``: ``init_pos='intra'`` and ``'extra'`` raise
+- Mesh sampling with ``init_pos='intra'`` or ``'extra'`` raises
   ``ValueError`` if the surface has an open edge that is not on a voxel face
-  normal to the y-axis or the z-axis. Before, the sampling could put walkers
-  on the wrong side of the surface or not stop.
-- The cylinder substrate stores ``R``, which rotates from the cylinder frame
-  to the lab frame, as for the ellipsoid.
+  normal to the y-axis or the z-axis, or if the sampled space is empty.
+  Before, the sampling could put walkers on the wrong side of the surface or
+  not stop.
 - Wrong inputs raise ``TypeError`` or ``ValueError`` with a clear message.
 - Importing Disimpy does not change the warning filters.
 
@@ -55,7 +54,8 @@ Corrections
   8e-3).
 - Non-periodic meshes: the voxel boundaries are impermeable, also if
   ``perm_prob`` is more than 0, and walkers that start on the boundaries stay
-  in the voxel.
+  in the voxel. A permeable membrane on a voxel boundary reflects the
+  walkers.
 - Mesh sampling with ``init_pos='intra'`` or ``'extra'`` counts each
   intersection once and has no limit on the number of intersections.
 

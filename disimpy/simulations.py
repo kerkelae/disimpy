@@ -304,6 +304,10 @@ def _cuda_classify_subvoxels(classes, seed, mesh):
             inside ^= n_crossings % 2 == 1
 
 
+# Maximum number of positions that a walker tests in the mesh sampling
+_MAX_FILL_ATTEMPTS = 10**5
+
+
 @cuda.jit()
 def _cuda_fill_mesh(positions, candidates, intra, seed, mesh):
     """Sample positions inside or outside the surface from the candidate
@@ -313,8 +317,7 @@ def _cuda_fill_mesh(positions, candidates, intra, seed, mesh):
     if walker >= positions.shape[0]:
         return
     point = cuda.local.array(3, float64)
-    attempt = 0
-    while True:
+    for attempt in range(_MAX_FILL_ATTEMPTS):
         a, b, c, d = _philox(walker, attempt, 0, 1, seed)
         i = min(int64(_uniform(a, b) * len(candidates)), len(candidates) - 1)
         sv = candidates[i]
@@ -334,7 +337,8 @@ def _cuda_fill_mesh(positions, candidates, intra, seed, mesh):
             for i in range(3):
                 positions[walker, i] = point[i]
             return
-        attempt += 1
+    for i in range(3):
+        positions[walker, i] = math.nan
 
 
 def _mesh_args(substrate, stream):
@@ -352,6 +356,26 @@ def _mesh_args(substrate, stream):
 
 def _fill_mesh(n_walkers, substrate, intra, seed, cuda_bs=128):
     """Sample `n_walkers` positions inside or outside the surface of a mesh."""
+    # Merge the vertices that differ only by rounding errors
+    coords, merged = np.unique(
+        np.round(substrate.vertices / substrate.voxel_size, 9),
+        axis=0,
+        return_inverse=True,
+    )
+    faces = substrate.faces[: len(substrate.faces) - (0 if substrate.periodic else 12)]
+    edges = merged.ravel()[faces[:, [0, 1, 1, 2, 2, 0]]].reshape(-1, 2)
+    edges = np.sort(edges, axis=1)
+    edges, counts = np.unique(
+        edges[edges[:, 0] != edges[:, 1]], axis=0, return_counts=True
+    )
+    ends = coords[edges[counts % 2 == 1]]
+    on_face = (ends[:, 0, 1:] == ends[:, 1, 1:]) & np.isin(ends[:, 0, 1:], (0, 1))
+    if not np.all(np.any(on_face, axis=1)):
+        raise ValueError(
+            "`init_pos` must be 'uniform' or an array if the surface has open "
+            "edges that are not on the voxel faces normal to the y-axis or the "
+            "z-axis."
+        )
     stream = cuda.stream()
     mesh = _mesh_args(substrate, stream)
     d_classes = cuda.device_array(int(np.prod(substrate.n_sv)), np.int8, stream=stream)
@@ -369,7 +393,14 @@ def _fill_mesh(n_walkers, substrate, intra, seed, cuda_bs=128):
         _cuda_fill_mesh[math.ceil(n_walkers / cuda_bs), cuda_bs, stream](
             d_positions, cuda.to_device(candidates, stream=stream), intra, seed, mesh
         )
-        return d_positions.copy_to_host(stream=stream)
+        positions = d_positions.copy_to_host(stream=stream)
+    if np.any(np.isnan(positions)):
+        raise ValueError(
+            f"The sampling found no position for {np.isnan(positions[:, 0]).sum()} "
+            "walkers. The space inside or outside the surface can be empty or "
+            "very small."
+        )
+    return positions
 
 
 # Number of time points whose positions a kernel keeps for one phase update
@@ -596,7 +627,13 @@ def _cuda_step_mesh(r0, step, step_l, seed, walker, t, args):
             _cuda_get_triangle(closest_triangle_index, vertices, faces, triangle)
             _cuda_triangle_normal(triangle, normal)
             a, b, _, _ = _philox(walker, t, iter_idx, 0, seed)
-            if closest_triangle_index >= n_membrane or perm_prob < _uniform(a, b):
+            reflect = closest_triangle_index >= n_membrane or perm_prob < _uniform(a, b)
+            if not reflect and n_membrane < faces.shape[0]:
+                # A membrane on a boundary of a non-periodic voxel reflects
+                for i in range(3):
+                    hit = r0[i] + step[i] * min_d
+                    reflect |= hit < epsilon or hit > voxel_size[i] - epsilon
+            if reflect:
                 _cuda_reflection(r0, step, min_d, normal, epsilon)
             else:
                 _cuda_crossing(r0, step, min_d, normal, epsilon)
@@ -711,7 +748,10 @@ def simulation(
         include it.
     epsilon : float, optional
         Distance in m from the surface at which a walker is put after a
-        collision.
+        collision. Before the first step, the walkers that are closer than
+        `epsilon` to the boundaries of a non-periodic mesh voxel move to the
+        distance `epsilon`. Use a value that is much smaller than the
+        distances between the triangles.
 
     Returns
     -------
@@ -793,13 +833,16 @@ def simulation(
         args = ()
 
     elif substrate.type == "cylinder":
+        # The rotation from the cylinder frame, in which the axis is the
+        # x-axis, to the lab frame
+        R = utils.vec2vec_rotmat(np.array([1.0, 0, 0]), substrate.orientation)
         semiaxes = np.array([0, substrate.radius, substrate.radius])
-        positions = _fill_ellipsoid(n_walkers, semiaxes, substrate.R, seed, bs)
+        positions = _fill_ellipsoid(n_walkers, semiaxes, R, seed, bs)
         kernel = _cuda_kernel_cylinder
         args = (
             substrate.radius,
-            cuda.to_device(substrate.R, stream=stream),
-            cuda.to_device(substrate.R.T, stream=stream),
+            cuda.to_device(R, stream=stream),
+            cuda.to_device(R.T, stream=stream),
             max_iter,
             epsilon,
         )
@@ -874,7 +917,7 @@ def simulation(
             traj, "w+", np.float64, (gradient.shape[1], n_walkers, 3)
         )
         # Keep the trajectories of at most 256 MiB on the GPU
-        n_traj = max(1, 2**28 // (n_walkers * 3 * 8))
+        n_traj = min(max(1, 2**28 // (n_walkers * 3 * 8)), gradient.shape[1])
         d_trajectories = cuda.device_array((n_traj, n_walkers, 3), stream=stream)
     else:
         n_traj = gradient.shape[1]

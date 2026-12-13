@@ -51,8 +51,6 @@ def test_cylinder():
         npt.assert_equal(
             substrate.orientation, orientation / np.linalg.norm(orientation)
         )
-        npt.assert_almost_equal(substrate.R @ [1, 0, 0], substrate.orientation)
-        npt.assert_almost_equal(substrate.R @ substrate.R.T, np.eye(3))
 
 
 def test_ellipsoid():
@@ -128,33 +126,6 @@ def test_mesh():
         npt.assert_equal(substrate.type, "mesh")
         npt.assert_equal(substrate.vertices.dtype, np.float64)
         npt.assert_equal(substrate.faces.dtype, np.int64)
-
-
-def test_mesh_open_surface():
-    sphere = np.load(DATA / "sphere_mesh.npz")
-    cylinders = np.load(DATA / "cylinder_mesh_open.npz")
-    capped = np.load(DATA / "cylinder_mesh_closed.npz")
-    v, f = sphere["vertices"], sphere["faces"]
-    for vertices, faces, valid in [
-        (v, f, True),
-        (v, f[1:], False),
-        (v[f].reshape(-1, 3), np.arange(3 * len(f)).reshape(-1, 3), True),
-        (v, np.vstack((f, f)), True),
-        (cylinders["vertices"], cylinders["faces"], True),
-        (cylinders["vertices"][:, [1, 2, 0]], cylinders["faces"], True),
-        (cylinders["vertices"][:, [2, 0, 1]], cylinders["faces"], False),
-        (capped["vertices"][:, [2, 0, 1]], capped["faces"], True),
-    ]:
-        for periodic in [True, False]:
-            for init_pos in ["intra", "extra"]:
-                kwargs = dict(periodic=periodic, init_pos=init_pos, quiet=True)
-                if valid:
-                    substrates.mesh(vertices, faces, **kwargs)
-                else:
-                    npt.assert_raises(
-                        ValueError, substrates.mesh, vertices, faces, **kwargs
-                    )
-            substrates.mesh(vertices, faces, periodic, quiet=True)
 
 
 def test__triangle_box_overlap():

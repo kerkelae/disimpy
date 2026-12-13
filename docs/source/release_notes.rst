@@ -99,13 +99,15 @@ Performance
 ***********
 
 On an NVIDIA RTX 5070 Laptop GPU, in the benchmark scenarios with 1000 time
-points and 100 measurements, the time for each walker step is (in brackets:
-version 0.3):
+points and 100 measurements, the median time for each walker step in three
+runs is (in brackets: version 0.3):
 
-- Free diffusion, 10^6 walkers: 3.06 ns (8.21 ns).
-- Cylinder, 10^6 walkers: 4.16 ns (8.66 ns).
+- Free diffusion, 10^6 walkers: 3.33 ns (8.69 ns), 2.6 times faster.
+- Cylinder, 10^6 walkers: 4.46 ns (8.87 ns), 2.0 times faster.
 - Neuron mesh, 10^5 walkers inside the mesh, including the sampling of the
-  initial positions: 91.2 ns (714 ns).
+  initial positions: 91.9 ns (716 ns), 7.8 times faster.
+
+On a laptop GPU, the times can vary by 15% between runs.
 
 To measure these values, use
 :code:`python benchmarks/run.py OUTPUT.json --scenarios free cylinder_long_pulse --n-walkers 1000000`

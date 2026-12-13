@@ -2,14 +2,16 @@
 
 Usage:
 
-    python benchmarks/run.py OUTPUT.json [--scenarios NAME ...]
+    python benchmarks/run.py OUTPUT.json [--scenarios NAME ...] [--n-walkers N]
     python benchmarks/run.py --compare NEW.json OLD.json
 
 Each scenario records the signal, its standard error over the walkers, the
 analytical reference signal if one exists, the substrate preparation time,
 the simulation time, and the peak GPU memory of this process. The simulation
 time excludes the compilation, because a smaller warm-up run of the same
-substrate is done first.
+substrate is done first. The comparison uses only the scenarios that have the
+same numbers of walkers and time points and the same b-values, and it needs
+results from the same GPU.
 """
 
 import argparse
@@ -246,7 +248,7 @@ class PeakMemory:
         self.thread.join()
 
 
-def run(name, scenario):
+def run(name, scenario, n_walkers):
     gradient, dt, bvals = scenario["gradient"]()
     start = time.perf_counter()
     substrate = scenario["substrate"]()
@@ -257,7 +259,7 @@ def run(name, scenario):
     with PeakMemory() as memory:
         start = time.perf_counter()
         walker_signals = simulations.simulation(
-            N_WALKERS,
+            n_walkers,
             DIFFUSIVITY,
             gradient,
             dt,
@@ -271,7 +273,7 @@ def run(name, scenario):
     signals = np.nanmean(walker_signals, axis=1)
     standard_errors = np.nanstd(walker_signals, axis=1) / np.sqrt(n_finite)
     result = dict(
-        n_walkers=N_WALKERS,
+        n_walkers=n_walkers,
         n_finite=int(n_finite),
         n_t=gradient.shape[1],
         n_triangles=len(substrate.faces) if substrate.type == "mesh" else 0,
@@ -287,8 +289,9 @@ def run(name, scenario):
         result["reference"] = reference.tolist()
         result["max_abs_error"] = float(np.max(np.abs(signals - reference)))
     print(
-        f"{name}: prepare {t_prepare:.2f} s, simulate {t_simulate:.2f} s, "
-        f"{memory.peak} MiB, max error {result.get('max_abs_error', np.nan):.4f}",
+        f"{name}: prepare {t_prepare:.2f} s, simulate {t_simulate:.2f} s "
+        f"({step_time(result):.2f} ns per walker step), {memory.peak} MiB, "
+        f"max error {result.get('max_abs_error', np.nan):.4f}",
         flush=True,
     )
     return result
@@ -330,20 +333,42 @@ def environment():
     )
 
 
+def step_time(result):
+    """Return the simulation time for each walker step in ns."""
+    return result["t_simulate"] / (result["n_walkers"] * (result["n_t"] - 1)) * 1e9
+
+
 def compare(new_path, old_path):
     """Print the timing ratios and the largest statistical differences."""
     with open(new_path) as f:
-        new = json.load(f)["scenarios"]
+        new = json.load(f)
     with open(old_path) as f:
-        old = json.load(f)["scenarios"]
-    for name in sorted(new.keys() & old.keys()):
+        old = json.load(f)
+    if new["environment"]["gpu"] != old["environment"]["gpu"]:
+        sys.exit("The results must be from the same GPU.")
+    for key in sorted(new["environment"].keys() | old["environment"].keys()):
+        if new["environment"].get(key) != old["environment"].get(key):
+            print(
+                f"{key}: {new['environment'].get(key)} "
+                f"(was {old['environment'].get(key)})"
+            )
+    new, old = new["scenarios"], old["scenarios"]
+    for name in sorted(new.keys() | old.keys()):
+        if name not in new or name not in old:
+            print(f"{name}: only in {new_path if name in new else old_path}")
+            continue
         a, b = new[name], old[name]
+        different = [key for key in ("n_walkers", "n_t", "bvals") if a[key] != b[key]]
+        if different:
+            print(f"{name}: not compared, different {', '.join(different)}")
+            continue
         z = np.abs(np.subtract(a["signals"], b["signals"])) / np.hypot(
             a["standard_errors"], b["standard_errors"]
         )
         print(
             f"{name}: max |z| {np.max(z):.2f}, "
             f"speed-up {b['t_simulate'] / a['t_simulate']:.1f}, "
+            f"{step_time(a):.2f} ns per walker step (was {step_time(b):.2f} ns), "
             f"memory {a['peak_memory_mib']} MiB (was {b['peak_memory_mib']} MiB)"
         )
 
@@ -352,6 +377,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("output", nargs="?")
     parser.add_argument("--scenarios", nargs="*")
+    parser.add_argument("--n-walkers", type=int, default=N_WALKERS)
     parser.add_argument("--compare", nargs=2, metavar=("NEW", "OLD"))
     args = parser.parse_args()
     if args.compare:
@@ -362,6 +388,6 @@ if __name__ == "__main__":
         selected = {name: selected[name] for name in args.scenarios}
     results = dict(environment=environment(), scenarios={})
     for name, scenario in selected.items():
-        results["scenarios"][name] = run(name, scenario)
+        results["scenarios"][name] = run(name, scenario, args.n_walkers)
         with open(args.output, "w") as f:
             json.dump(results, f, indent=1)

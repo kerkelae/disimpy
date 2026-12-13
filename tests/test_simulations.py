@@ -810,6 +810,34 @@ def test_simulation_validation():
         npt.assert_almost_equal(simulations.simulation(**(args | kwargs)), signals)
 
 
+def test_coarse_gradient_signal():
+    # With free diffusion on a coarse time grid, the signal is the product of
+    # sinc(step_l * |q_s|) over the time steps s
+    diffusivity = 2e-9
+    for gradient, dt in [
+        (np.array([1.0, -1])[None, :, None] * [1, 0, 0], 1e-2),
+        (np.array([1.0, 0, -1])[None, :, None] * [1, 0, 0], 1e-2),
+        gradients.pgse(15e-3, 50e-3, 5, [1], [[1, 0, 0]]),
+    ]:
+        gradient = gradients.set_b(gradient, dt, 1 / diffusivity)
+        n_walkers = int(1e6)
+        signal = simulations.simulation(
+            n_walkers,
+            diffusivity,
+            gradient,
+            dt,
+            substrates.free(),
+            seed=SEED,
+            quiet=True,
+        )[0]
+        w = np.ones(gradient.shape[1])
+        w[[0, -1]] = 0.5
+        q = gradients.GAMMA * dt * np.cumsum(w[:, None] * gradient[0], axis=0)[:-1]
+        step_l = np.sqrt(6 * diffusivity * dt)
+        desired = np.prod(np.sinc(step_l * np.linalg.norm(q, axis=1) / np.pi))
+        npt.assert_allclose(signal / n_walkers, desired, atol=1e-3)
+
+
 def test_free_diffusion(tmp_path):
 
     # Signal

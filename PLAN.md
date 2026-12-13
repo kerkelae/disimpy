@@ -19,11 +19,12 @@ Status: Phase 6. Phase 1 and Phase 6 wait for the owner steps. Base branch:
   toolkit comes from pip wheels, so users need only an NVIDIA driver. Wheels
   are available for Linux and Windows (x86-64 and ARM64) and CPython 3.11 to
   3.15.
-- Python: `>=3.11` without an upper limit. CI tests 3.11 to 3.15.
+- Python: `>=3.11` without an upper limit.
 - Precision: FP64 for all computations.
 - Runtime dependencies: NumPy and Numba-CUDA-MLIR. Matplotlib becomes the
   optional `plot` extra.
-- Tests: CI runs the CPU tests. The GPU tests run locally on a physical GPU.
+- Tests: all tests run locally on a physical GPU before a merge. CI runs the
+  linter and installs the wheel with each CUDA extra.
 - Trajectories: one `.npy` file with shape `(n_t, n_walkers, 3)`, written
   in chunks with `numpy.lib.format.open_memmap`. This replaces the text file.
 - Seeded results can change if they are correct.

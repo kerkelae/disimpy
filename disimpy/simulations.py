@@ -930,8 +930,8 @@ def simulation(
     iter_exc = d_iter_exc.copy_to_host(stream=stream)
     if np.any(iter_exc):
         warnings.warn(
-            "Maximum number of iterations was exceeded in the intersection "
-            + f"check algorithm for walkers {np.where(iter_exc)[0]}",
+            "Maximum number of iterations was exceeded in the collision check "
+            f"for {np.count_nonzero(iter_exc)} walkers.",
             RuntimeWarning,
             stacklevel=2,
         )

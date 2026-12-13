@@ -105,6 +105,10 @@ installed with pip:
 
     pip install --group docs
 
+The build also needs `pandoc <https://pandoc.org/installing.html>`_. The build
+does not run the notebooks. If a change affects the results in a notebook, run
+the notebook again on a GPU and commit it with its outputs.
+
 Releases
 ########
 

@@ -12,7 +12,9 @@ you use Disimpy in work that leads to a scientific publication, please cite
 Requirements and installation
 #############################
 
-Follow the `installation instructions
+Disimpy needs an NVIDIA GPU. Install it with :code:`pip install
+"disimpy[cu13]"` or :code:`pip install "disimpy[cu12]"`. For details, see the
+`installation instructions
 <https://disimpy.readthedocs.io/en/latest/installation.html>`_.
     
 Usage example

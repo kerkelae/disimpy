@@ -86,7 +86,9 @@ def calc_b(gradient, dt):
     trapezoidal rule. Thus, the b-value is the sum of `dt * |q_s|**2` over the
     time steps `s`, where `q_s` is the gamma-weighted trapezoidal sum of the
     gradient from time point 0 to time point `s`. The b-value converges to the
-    integral of `|q(t)|**2` as `dt` decreases.
+    integral of `|q(t)|**2` as `dt` decreases. The b-value describes the
+    signal of restricted diffusion only if the gradient is refocused, that is,
+    if the q-vector at the last time point is zero.
 
     Parameters
     ----------

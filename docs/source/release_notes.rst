@@ -16,6 +16,12 @@ Installation
   you need only an NVIDIA driver. Install with the extra that agrees with the
   CUDA version of your driver: :code:`pip install "disimpy[cu13]"` or
   :code:`pip install "disimpy[cu12]"`.
+- GPU support: :code:`cu13` needs compute capability 7.5 or higher and driver
+  580 or newer. :code:`cu12` needs driver 525 or newer. Numba-CUDA-MLIR
+  supports compute capability 7.0 or higher. With :code:`cu12`, the kernels
+  also compile for compute capability 5.0 and 6.0, but these GPUs are not
+  tested. Version 0.3 supported them.
+- Numba-CUDA-MLIR must be version 0.6.1 or newer and older than 0.7.
 - Disimpy needs Python 3.11 or newer and NumPy 2. Numba is not a dependency
   any more. Matplotlib is in the optional :code:`plot` extra.
 - Disimpy supports Linux and Windows.
@@ -46,6 +52,21 @@ Changes to the API
   normal to the y-axis or the z-axis, or if the sampled space is empty.
   Before, the sampling could put walkers on the wrong side of the surface or
   not stop.
+- The package does not contain the tests. ``disimpy.tests`` and
+  ``disimpy.tests.test_all()`` are removed. To check an installation, see
+  :doc:`installation`.
+- The meshes for the tutorial are ``disimpy/data/example_mesh.npz`` and
+  ``disimpy/data/neuron_mesh.stl``. Before, they were
+  ``disimpy/tests/example_mesh.pkl`` and ``disimpy/tests/neuron-model.stl``.
+- ``add_noise_to_data`` uses ``numpy.random.default_rng``. Thus, the noise for
+  a given seed is different, and the function does not change the global
+  NumPy random state.
+- ``simulation``: the warning for walkers that exceed ``max_iter`` is a
+  ``RuntimeWarning`` with the number of walkers. Before, it was a
+  ``UserWarning`` with the indices of the walkers.
+- ``simulation``: ``seed`` must be from 0 to 2**32 - 1, and ``cuda_bs`` must
+  be from 1 to 1024. For a non-periodic mesh, the initial positions must be
+  in the voxel.
 - Wrong inputs raise ``TypeError`` or ``ValueError`` with a clear message.
 - Importing Disimpy does not change the warning filters.
 
@@ -58,8 +79,9 @@ Corrections
   did one step too many. A trajectory has n_t time points (before: n_t + 1).
   The gradient array must have at least 2 time points.
 - ``gradients.pgse`` makes the waveform directly, so each pulse has the
-  correct area. The b-value error is 2e-6 with 1000 time points (before:
-  8e-3).
+  correct area. For delta = 15 ms, DELTA = 50 ms, and 1000 time points, the
+  relative difference between the b-value and
+  gamma^2 G^2 delta^2 (DELTA - delta / 3) is 2e-6 (before: 5e-3).
 - ``gradients.calc_b`` calculates the b-value of the phases that the
   simulation calculates. Thus, the signal of free diffusion is
   exp(-b * D) to the second order in b also on a coarse time grid. Before,

@@ -43,15 +43,16 @@ def _array(name, value, shape, dtype=np.float64):
         raise ValueError(f"`{name}` must have shape ({names}).")
     if not np.all(np.isfinite(array)):
         raise ValueError(f"`{name}` must be finite.")
-    return np.ascontiguousarray(array, dtype=dtype)
+    return np.array(array, dtype=dtype, order="C")
 
 
 def _rotation(name, value):
-    """Return `value` as a rotation matrix or raise an error."""
+    """Return the rotation matrix nearest to `value` or raise an error."""
     R = _array(name, value, (3, 3))
     if not np.allclose(R @ R.T, np.eye(3)) or not np.isclose(np.linalg.det(R), 1):
         raise ValueError(f"`{name}` must be a rotation matrix.")
-    return R
+    u, _, vt = np.linalg.svd(R)
+    return u @ vt
 
 
 def vec2vec_rotmat(v, k):
@@ -77,13 +78,17 @@ def vec2vec_rotmat(v, k):
     v = v / np.linalg.norm(v)
     k = k / np.linalg.norm(k)
     axis = np.cross(v, k)
-    if np.linalg.norm(axis) < np.finfo(float).eps:
-        if np.linalg.norm(v - k) > np.linalg.norm(v):
-            return -np.eye(3)
-        else:
+    sin = np.linalg.norm(axis)
+    cos = np.dot(v, k)
+    if sin < np.finfo(float).eps:
+        if cos > 0:
             return np.eye(3)
-    axis /= np.linalg.norm(axis)
-    angle = np.arccos(np.dot(v, k))
+        # Rotate by pi around an axis that is perpendicular to `v`
+        axis = np.cross(v, np.eye(3)[np.argmin(np.abs(v))])
+        axis /= np.linalg.norm(axis)
+        return 2 * np.outer(axis, axis) - np.eye(3)
+    axis /= sin
+    angle = np.arctan2(sin, cos)
     K = np.array(
         [[0, -axis[2], axis[1]], [axis[2], 0, -axis[0]], [-axis[1], axis[0], 0]]
     )

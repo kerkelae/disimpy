@@ -145,3 +145,13 @@ def test_load_camino_scheme_file():
     )
     npt.assert_almost_equal(gradient_camino, gradient)
     npt.assert_almost_equal(dt_camino, dt)
+
+
+def test_load_camino_scheme_file_one_measurement(tmp_path):
+    gradient = np.arange(12.0).reshape(1, 4, 3)
+    path = tmp_path / "one.scheme"
+    values = " ".join(str(value) for value in gradient.ravel())
+    path.write_text(f"VERSION: GRADIENT_WAVEFORM\n4 0.001 {values}\n")
+    gradient_camino, dt_camino = gradients.load_camino_scheme_file(path)
+    npt.assert_equal(gradient_camino, gradient)
+    npt.assert_equal(dt_camino, 1e-3)

@@ -1050,6 +1050,22 @@ def test_ellipsoid_diffusion(tmp_path):
     )
     npt.assert_almost_equal(signals, signals_sphere)
 
+    # Walkers stay in a rotated ellipsoid when R is rounded
+    semiaxes = np.array([5e-6, 4e-6, 3e-6])
+    c = np.cos(np.pi / 4)
+    R = np.array([[c, -c, 0], [c, c, 0], [0, 0, 1]])
+    substrate = substrates.ellipsoid(semiaxes, np.round(R, 5))
+    _, positions = simulations.simulation(
+        int(1e4),
+        diffusivity,
+        np.zeros((1, 1500, 3)),
+        2e-5,
+        substrate,
+        final_pos=True,
+        seed=SEED,
+    )
+    npt.assert_equal(np.all(np.linalg.norm(positions @ R / semiaxes, axis=1) < 1), True)
+
 
 def test_mesh_diffusion():
 

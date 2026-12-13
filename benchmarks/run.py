@@ -184,17 +184,14 @@ def scenarios():
                 "cylinder_signal_smalldelta_30ms_bigdelta_40ms_radius_5um"
             ),
         ),
-        "mesh_fully_permeable": dict(
-            gradient=long_pulse,
-            substrate=lambda: substrates.mesh(
-                *cylinder_mesh(), True, quiet=True, perm_prob=1.0
-            ),
-            reference=free_ref,
-        ),
         "mesh_permeable": dict(
             gradient=long_pulse,
             substrate=lambda: substrates.mesh(
-                *cylinder_mesh(), True, init_pos="intra", quiet=True, perm_prob=0.01
+                *cylinder_mesh(),
+                True,
+                init_pos="intra",
+                quiet=True,
+                permeability=3.3e-5,
             ),
             reference=None,
         ),

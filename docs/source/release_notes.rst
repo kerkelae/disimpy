@@ -33,6 +33,12 @@ Changes to the API
 - ``substrates.mesh``: the default of ``n_sv`` is None, which sets the side
   of a subvoxel to the square root of the mean area of the triangles. Before,
   the default was 50 subvoxels along each axis.
+- ``substrates.mesh``: ``permeability`` replaces ``perm_prob``. It is the
+  membrane permeability in m/s. The simulation calculates the crossing
+  probability from the permeability, the diffusivity, and the time step.
+  Thus, the permeability does not depend on ``dt``. Before, ``perm_prob``
+  was the crossing probability, and the permeability increased in proportion
+  to 1 / sqrt(``dt``).
 - Mesh sampling with ``init_pos='intra'`` or ``'extra'`` raises
   ``ValueError`` if the surface has an open edge that is not on a voxel face
   normal to the y-axis or the z-axis, or if the sampled space is empty.
@@ -59,8 +65,8 @@ Corrections
   correct value, and with 2 time points it was 0. With 1000 time points,
   the difference is 3e-6.
 - Non-periodic meshes: the voxel boundaries are impermeable, also if
-  ``perm_prob`` is more than 0, and walkers that start on the boundaries stay
-  in the voxel. A permeable membrane on a voxel boundary reflects the
+  ``permeability`` is more than 0, and walkers that start on the boundaries
+  stay in the voxel. A permeable membrane on a voxel boundary reflects the
   walkers.
 - Mesh sampling with ``init_pos='intra'`` or ``'extra'`` counts each
   intersection once and has no limit on the number of intersections.

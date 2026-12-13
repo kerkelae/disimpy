@@ -627,6 +627,46 @@ def test_time_grid():
         npt.assert_allclose(signals[m] / n_walkers, desired, atol=0.015)
 
 
+def test_membrane_permeability():
+    # Exchange between the two compartments of a periodic voxel that two
+    # parallel membranes divide into halves. The fraction of the walkers in
+    # the starting compartment is (1 + exp(-8 * permeability * T / L)) / 2.
+    D, L, T, permeability = 2e-9, 2e-5, 0.5, 2e-6
+    vertices = np.array(
+        [
+            [x, y, z]
+            for x in [L / 4, 3 * L / 4]
+            for y, z in [(0, 0), (L, 0), (L, L), (0, L)]
+        ]
+    )
+    faces = np.array([[0, 1, 2], [0, 2, 3], [4, 5, 6], [4, 6, 7]])
+    substrate = substrates.mesh(
+        vertices,
+        faces,
+        periodic=True,
+        padding=[L / 4, 0, 0],
+        init_pos="intra",
+        permeability=permeability,
+        quiet=True,
+    )
+    n_walkers = int(1e5)
+    desired = (1 + np.exp(-8 * permeability * T / L)) / 2
+    for n_t in [1001, 4001]:
+        _, positions = simulations.simulation(
+            n_walkers,
+            D,
+            np.zeros((1, n_t, 3)),
+            T / (n_t - 1),
+            substrate,
+            final_pos=True,
+            quiet=True,
+            seed=SEED,
+        )
+        x = np.mod(positions[:, 0], L)
+        actual = np.mean((x > L / 4) & (x < 3 * L / 4))
+        npt.assert_allclose(actual, desired, atol=5e-3)
+
+
 def test_permeable_mesh_voxel_boundaries():
     # The voxel boundaries of a non-periodic mesh are impermeable, also where
     # a permeable membrane is on them
@@ -635,18 +675,19 @@ def test_permeable_mesh_voxel_boundaries():
     gradient, dt = example_gradient()
     for vertices, faces in [(mesh["vertices"], mesh["faces"]), box]:
         substrate = substrates.mesh(
-            vertices, faces, periodic=False, perm_prob=1.0, quiet=True
+            vertices, faces, periodic=False, permeability=1.0, quiet=True
         )
-        _, positions = simulations.simulation(
-            int(1e4),
-            2e-9,
-            gradient,
-            dt,
-            substrate,
-            final_pos=True,
-            quiet=True,
-            seed=SEED,
-        )
+        with pytest.warns(RuntimeWarning, match="crossing probability"):
+            _, positions = simulations.simulation(
+                int(1e4),
+                2e-9,
+                gradient,
+                dt,
+                substrate,
+                final_pos=True,
+                quiet=True,
+                seed=SEED,
+            )
         L = substrate.voxel_size
         npt.assert_equal(np.all((positions > 0) & (positions < L)), True)
 

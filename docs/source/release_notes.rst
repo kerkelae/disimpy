@@ -16,11 +16,9 @@ Installation
   you need only an NVIDIA driver. Install with the extra that agrees with the
   CUDA version of your driver: :code:`pip install "disimpy[cu13]"` or
   :code:`pip install "disimpy[cu12]"`.
-- GPU support: :code:`cu13` needs compute capability 7.5 or higher and driver
-  580 or newer. :code:`cu12` needs driver 525 or newer. Numba-CUDA-MLIR
-  supports compute capability 7.0 or higher. With :code:`cu12`, the kernels
-  also compile for compute capability 5.0 and 6.0, but these GPUs are not
-  tested. Version 0.3 supported them.
+- Disimpy needs a GPU with compute capability 7.0 or higher (7.5 or higher
+  with :code:`cu13`). Version 0.3 also supported older GPUs.
+  See :doc:`installation`.
 - Numba-CUDA-MLIR must be version 0.6.1 or newer and older than 0.7.
 - Disimpy needs Python 3.11 or newer and NumPy 2. Numba is not a dependency
   any more. Matplotlib is in the optional :code:`plot` extra.
@@ -36,6 +34,12 @@ Changes to the API
   ``utils.show_traj`` reads the ``.npy`` file.
 - ``simulation``: ``max_iter`` is the maximum number of collisions of a walker
   in one time step. Before, ``max_iter=1`` flagged all walkers.
+- ``simulation``: the warning for walkers that exceed ``max_iter`` is a
+  ``RuntimeWarning`` with the number of walkers. Before, it was a
+  ``UserWarning`` with the indices of the walkers.
+- ``simulation``: ``seed`` must be from 0 to 2**32 - 1, and ``cuda_bs`` must
+  be from 1 to 1024. For a non-periodic mesh, the initial positions must be
+  in the voxel.
 - ``substrates.mesh``: the default of ``n_sv`` is None, which sets the side
   of a subvoxel to the square root of the mean area of the triangles. Before,
   the default was 50 subvoxels along each axis.
@@ -60,13 +64,7 @@ Changes to the API
   ``disimpy/tests/example_mesh.pkl`` and ``disimpy/tests/neuron-model.stl``.
 - ``add_noise_to_data`` uses ``numpy.random.default_rng``. Thus, the noise for
   a given seed is different, and the function does not change the global
-  NumPy random state.
-- ``simulation``: the warning for walkers that exceed ``max_iter`` is a
-  ``RuntimeWarning`` with the number of walkers. Before, it was a
-  ``UserWarning`` with the indices of the walkers.
-- ``simulation``: ``seed`` must be from 0 to 2**32 - 1, and ``cuda_bs`` must
-  be from 1 to 1024. For a non-periodic mesh, the initial positions must be
-  in the voxel.
+  NumPy random state. ``simulation`` does not set the global NumPy seed.
 - Wrong inputs raise ``TypeError`` or ``ValueError`` with a clear message.
 - Importing Disimpy does not change the warning filters.
 
@@ -80,20 +78,22 @@ Corrections
   The gradient array must have at least 2 time points.
 - ``gradients.pgse`` makes the waveform directly, so each pulse has the
   correct area. For delta = 15 ms, DELTA = 50 ms, and 1000 time points, the
-  relative difference between the b-value and
-  gamma^2 G^2 delta^2 (DELTA - delta / 3) is 2e-6 (before: 5e-3).
+  relative error of the b-value is 2e-6 (before: 5e-3).
 - ``gradients.calc_b`` calculates the b-value of the phases that the
   simulation calculates. Thus, the signal of free diffusion is
   exp(-b * D) to the second order in b also on a coarse time grid. Before,
   the b-value of a balanced gradient with 3 time points was half of the
-  correct value, and with 2 time points it was 0. With 1000 time points,
-  the difference is 3e-6.
+  correct value, and with 2 time points it was 0. For the same PGSE gradient
+  with 1000 time points, the difference is 3e-6.
 - Non-periodic meshes: the voxel boundaries are impermeable, also if
   ``permeability`` is more than 0, and walkers that start on the boundaries
   stay in the voxel. A permeable membrane on a voxel boundary reflects the
   walkers.
 - Mesh sampling with ``init_pos='intra'`` or ``'extra'`` counts each
   intersection once and has no limit on the number of intersections.
+- ``utils.vec2vec_rotmat`` returns a rotation for opposite vectors. Before,
+  it returned a reflection.
+- ``gradients.load_camino_scheme_file`` reads a file with one measurement.
 
 Performance
 ***********

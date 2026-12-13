@@ -13,9 +13,8 @@ The extra that you install sets the CUDA version:
 
 - :code:`cu13`: CUDA 13. You need driver version 580 or newer and a GPU with
   compute capability 7.5 or higher.
-- :code:`cu12`: CUDA 12. You need driver version 525 or newer. Numba-CUDA-MLIR
-  supports compute capability 7.0 or higher. The kernels also compile for
-  compute capability 5.0 and 6.0, but Disimpy is not tested on these GPUs.
+- :code:`cu12`: CUDA 12. You need driver version 525 or newer and a GPU with
+  compute capability 7.0 or higher.
 
 The compute capability of each GPU is on the `NVIDIA website
 <https://developer.nvidia.com/cuda-gpus>`_.
@@ -38,10 +37,11 @@ For CUDA 12:
     pip install "disimpy[cu12]"
 
 The plot functions in :code:`disimpy.utils` need Matplotlib. To install it,
-add the :code:`plot` extra, for example :code:`pip install "disimpy[cu13,plot]"`.
+add the :code:`plot` extra, for example
+:code:`pip install "disimpy[cu13,plot]"`.
 
 To check the installation, simulate free diffusion. The two values must be
-approximately equal (within about 0.002):
+approximately equal (within about 0.003):
 
 .. code-block:: python
 

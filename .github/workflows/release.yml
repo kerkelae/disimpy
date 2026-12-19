@@ -27,7 +27,7 @@ jobs:
         run: |
           version=$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
           test "$TAG" = "v$version"
-          if [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then final=true; else final=false; fi
+          if [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\.post[0-9]+)?$ ]]; then final=true; else final=false; fi
           test "$PRERELEASE" != "$final"
       - name: Check that a full release is on main and passed CI there
         if: ${{ !github.event.release.prerelease }}

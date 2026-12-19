@@ -371,16 +371,17 @@ def compare(new_path, old_path):
 
 
 if __name__ == "__main__":
+    selected = scenarios()
     parser = argparse.ArgumentParser()
-    parser.add_argument("output", nargs="?")
-    parser.add_argument("--scenarios", nargs="*")
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument("output", nargs="?")
+    group.add_argument("--compare", nargs=2, metavar=("NEW", "OLD"))
+    parser.add_argument("--scenarios", nargs="*", choices=selected)
     parser.add_argument("--n-walkers", type=int, default=N_WALKERS)
-    parser.add_argument("--compare", nargs=2, metavar=("NEW", "OLD"))
     args = parser.parse_args()
     if args.compare:
         compare(*args.compare)
         sys.exit()
-    selected = scenarios()
     if args.scenarios:
         selected = {name: selected[name] for name in args.scenarios}
     results = dict(environment=environment(), scenarios={})

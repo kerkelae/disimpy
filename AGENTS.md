@@ -16,6 +16,7 @@ During v0.4.0 development, read `PLAN.md` before you start work.
 - `tests/`: tests. `tests/data/`: test data.
 - `docs/source/`: Sphinx documentation and notebooks.
 - `benchmarks/`: reference and benchmark scenarios, and their results.
+- `paper/`: the JOSS paper.
 - `RELEASING.md`: the release steps.
 
 Update this file when the layout or the commands change.

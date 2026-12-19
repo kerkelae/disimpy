@@ -2,6 +2,9 @@ version: 2
 
 build:
   os: ubuntu-24.04
+  # nbsphinx needs pandoc for the Markdown cells of the notebooks
+  apt_packages:
+    - pandoc
   tools:
     python: "3.13"
   jobs:
@@ -11,6 +14,7 @@ build:
 
 sphinx:
   configuration: docs/source/conf.py
+  fail_on_warning: true
 
 python:
   install:

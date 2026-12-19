@@ -48,7 +48,7 @@ Update this file when the layout or the commands change.
 - Justify each change to the public API or to an algorithm in the pull request.
 - Seeded results can change. Show that the new results are correct.
 - Run all tests on a physical NVIDIA GPU before you request a review. CI
-  does not run the tests.
+  does not run `tests/test_simulations.py`.
 - Support each performance claim with measurements before and after the change
   on the same GPU, and with a numerical regression check.
 

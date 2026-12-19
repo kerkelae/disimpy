@@ -22,8 +22,9 @@ The compute capability of each GPU is on the `NVIDIA website
 Installation
 ############
 
-Install Disimpy in a virtual environment. Select the extra that agrees with the
-CUDA version of your driver. The command :code:`nvidia-smi` shows this version.
+Install Disimpy in a virtual environment. Select the extra for the highest CUDA
+version that your driver and GPU support. The command :code:`nvidia-smi` shows
+the CUDA version of the driver.
 For CUDA 13:
 
 .. code-block::

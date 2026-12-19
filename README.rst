@@ -47,13 +47,13 @@ If you want to contribute to the development of Disimpy, start by reading the
 Support
 #######
 
-If you have questions or need help, open an `issue on Github
+If you have questions or need help, open an `issue on GitHub
 <https://github.com/kerkelae/disimpy/issues>`_.
 
 References
 ##########
 
-.. [1] Kerkelä et al., (2020). Disimpy: A massively parallel Monte Carlo
+.. [1] Kerkelä et al. (2020). Disimpy: A massively parallel Monte Carlo
        simulator for generating diffusion-weighted MRI data in Python. Journal
        of Open Source Software, 5(52), 2527.
        https://doi.org/10.21105/joss.02527

@@ -1,7 +1,7 @@
 # Plan for v0.4.0
 
-Status: Phase 6. Phase 1 and Phase 6 wait for the owner steps. Base branch:
-`release/v0.4.0`. Updated: 12 December 2026.
+Status: Phase 6. Phase 6 waits for the owner. Base branch: `release/v0.4.0`.
+Updated: 19 December 2026.
 
 ## Goals
 
@@ -138,17 +138,22 @@ Gate: the references and the benchmark results are recorded.
 - [x] Use Dependabot for GitHub Actions only.
   - Evidence: monthly grouped updates with a 7-day cooldown. Dependabot reads
     the configuration from `main`, so it starts after the release merge.
-- [ ] Repository settings: read-only workflow token (done), required CI and
-  Read the Docs checks on `main`, secret scanning with push protection, the
-  `testpypi` and `pypi` environments for `v*` tags, and Read the Docs builds
-  of pull requests.
+- [x] Repository settings: read-only workflow token, required CI and Read the
+  Docs checks on `main`, secret scanning with push protection, the `testpypi`
+  and `pypi` environments for `v*` tags, and Read the Docs builds of pull
+  requests.
+  - Evidence: the `main` protection requires `check` (GitHub Actions) and
+    `docs/readthedocs.org:disimpy` (Read the Docs app). Only `v*` tags can
+    deploy to the environments. The Read the Docs GitHub App builds each pull
+    request: #81 was the first Read the Docs build of the v0.4.0
+    documentation, with no warnings.
 - [x] Add the release workflow. The owner must add the trusted publishers on
   PyPI and TestPyPI.
   - Evidence: `.github/workflows/release.yml` runs on `v*` tags. Pre-release
     tags publish only to TestPyPI. A version that is not `X.Y.Z` (for example
     `0.4.0.dev0` or `0.4.0rc1`) is a pre-release. `actionlint` and `zizmor`
-    pass. The publishers and the `testpypi` and `pypi` environments are still
-    to do.
+    pass. The owner added the trusted publishers on PyPI and TestPyPI for
+    `release.yml` and the `pypi` and `testpypi` environments.
   - Evidence: the workflow now runs when a GitHub release is published, as in
     dexsnake. The notes are written by hand. The pre-release flag must agree
     with the version. A full release must be on `main` and pass CI there.

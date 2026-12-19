@@ -32,7 +32,7 @@ Issues = "https://github.com/kerkelae/disimpy/issues"
 
 [dependency-groups]
 test = ["matplotlib>=3.8", "pytest>=8", "scipy>=1.13"]
-docs = ["furo", "ipython", "matplotlib>=3.8", "nbsphinx", "sphinx>=7"]
+docs = ["furo", "ipython", "matplotlib>=3.8", "nbsphinx", "sphinx>=7.2"]
 lint = ["ruff>=0.17,<0.18"]
 dev = [
     { include-group = "test" },

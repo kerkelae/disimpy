@@ -6,8 +6,6 @@
 
 # Sphinx
 _build
-# _static
-#_templates  commented out for adding space between functions
 
 # Cuda
 .goutputstream*

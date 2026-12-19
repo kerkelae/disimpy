@@ -537,7 +537,7 @@ def test__fill_mesh_uniform():
             u = np.sum(s * p, axis=2) / det
             v = q[:, :, 0] / det
             d = np.sum(e_2 * q, axis=2) / det
-        hits = (u >= 0) & (v >= 0) & (u + v <= 1) & (d > 0)
+            hits = (u >= 0) & (v >= 0) & (u + v <= 1) & (d > 0)
         inside = np.sum(hits, axis=1) % 2 == 1
         for intra in [True, False]:
             positions = simulations._fill_mesh(20_000, substrate, intra, seed=SEED)
@@ -913,13 +913,13 @@ def test_free_diffusion(tmp_path):
     trajectories = np.load(traj_file)
     npt.assert_equal(trajectories.shape, (n_t, n_s, 3))
     npt.assert_equal(np.prod(trajectories[0, :, :] == 0), 1)
-    npt.assert_almost_equal(np.mean(trajectories[-1], axis=0), 0, 5)
+    npt.assert_almost_equal(np.mean(trajectories[-1], axis=0), 0, 6)
 
 
 def test_cylinder_diffusion(tmp_path):
 
     # Walker trajectories
-    n_s = int(1e2)
+    n_s = int(1e4)
     n_t = int(1e2)
     diffusivity = 2e-9
     gradient, dt = example_gradient()
@@ -1162,26 +1162,16 @@ def test_mesh_diffusion():
                 misst_signals = np.loadtxt(misst_signals_path)
                 npt.assert_almost_equal(signals / n_s, misst_signals, 2)
 
-                # Make sure no spins leaked
-                r = np.max(
-                    np.linalg.norm(
-                        substrate.vertices[:, 0:2]
-                        - (substrate.voxel_size[0:2] - padding[0:2] * 2) / 2,
-                        axis=1,
-                    )
-                )
-                z_max = substrate.voxel_size[2]
-                npt.assert_equal(np.min(pos[:, 2]) > 0, True)
-                npt.assert_equal(np.max(pos[:, 2]) < z_max, True)
+                # Make sure no walkers leaked
+                cylinder = substrate.vertices[: len(vertices)]
+                lower = np.min(cylinder, axis=0)
+                upper = np.max(cylinder, axis=0)
+                centre = (lower + upper) / 2
+                r = np.max(np.linalg.norm(cylinder[:, 0:2] - centre[0:2], axis=1))
+                npt.assert_equal(np.min(pos[:, 2]) > lower[2], True)
+                npt.assert_equal(np.max(pos[:, 2]) < upper[2], True)
                 npt.assert_equal(
-                    np.max(
-                        np.linalg.norm(
-                            pos[:, 0:2] - np.max(substrate.vertices, axis=0)[0:2] / 2,
-                            axis=1,
-                        )
-                    )
-                    < r,
-                    True,
+                    np.max(np.linalg.norm(pos[:, 0:2] - centre[0:2], axis=1)) < r, True
                 )
 
     # Test with a periodic mesh
@@ -1208,28 +1198,17 @@ def test_mesh_diffusion():
             signals, pos = simulations.simulation(
                 n_s, diffusivity, gradient, dt, substrate, final_pos=True, seed=SEED
             )
-            r = np.max(
-                np.linalg.norm(
-                    substrate.vertices[:, 0:2]
-                    - (substrate.voxel_size[0:2] - padding[0:2] * 2) / 2,
-                    axis=1,
-                )
-            )
+            cylinder = substrate.vertices[:, 0:2]
+            centre = (np.min(cylinder, axis=0) + np.max(cylinder, axis=0)) / 2
+            r = np.max(np.linalg.norm(cylinder - centre, axis=1))
             z_max = substrate.voxel_size[2]
             npt.assert_equal(np.min(pos[:, 2]) < 0, True)
             npt.assert_equal(np.max(pos[:, 2]) > z_max, True)
             npt.assert_equal(
-                np.max(
-                    np.linalg.norm(
-                        pos[:, 0:2] - np.max(substrate.vertices, axis=0)[0:2] / 2,
-                        axis=1,
-                    )
-                )
-                < r,
-                True,
+                np.max(np.linalg.norm(pos[:, 0:2] - centre, axis=1)) < r, True
             )
 
-    # Test with neuron model and confirm that no spins leak
+    # Test with neuron model and confirm that no walkers leak
     n_s = int(1e3)
     n_t = int(1e2)
     gradient = np.ones((1, n_t, 3))

@@ -290,10 +290,10 @@ def _mesh_space_subdivision(vertices, faces, voxel_size, n_sv):
         triangles = vertices[faces[start : start + 2**16]]
 
         # Find the subvoxels that the bounding box of each triangle overlaps. The
-        # kernels find the subvoxel of a position in the same way, so a subvoxel
-        # contains its lower faces.
-        lls = np.floor(triangles.min(axis=1) / sv_size).astype(np.int64)
-        uls = np.floor(triangles.max(axis=1) / sv_size).astype(np.int64)
+        # tolerance includes the neighbouring subvoxels of a triangle on a face,
+        # because the kernels can round a position on it into either subvoxel.
+        lls = np.floor(triangles.min(axis=1) / sv_size - 1e-6).astype(np.int64)
+        uls = np.floor(triangles.max(axis=1) / sv_size + 1e-6).astype(np.int64)
         lls = np.clip(lls, 0, n_sv - 1)
         uls = np.clip(uls + 1, 1, n_sv)
 

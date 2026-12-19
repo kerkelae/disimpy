@@ -1,8 +1,9 @@
 # Releasing Disimpy
 
 The version in `pyproject.toml` is the only source of the version. A full
-release has a version `X.Y.Z`. A pre-release has another version, for example
-`0.4.0rc1`. The release tag is `v` and the version, for example `v0.4.0`.
+release has a version `X.Y.Z` or `X.Y.Z.postN`. A pre-release has another
+version, for example `0.4.0rc1`. The release tag is `v` and the version, for
+example `v0.4.0`.
 
 ## Each release
 
@@ -25,18 +26,37 @@ release has a version `X.Y.Z`. A pre-release has another version, for example
    - For a full release, it publishes them to PyPI.
    - It attaches the sdist and the wheel to the GitHub release.
 6. Install the release in a clean environment and import it. For a
-   pre-release, use TestPyPI:
+   pre-release, download disimpy from TestPyPI without its dependencies, and
+   then install the dependencies from PyPI:
 
    ```
-   pip install --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ "disimpy[cu13]==<version>"
+   pip download --no-deps --index-url https://test.pypi.org/simple/ --dest testpypi "disimpy==<version>"
+   pip install "./testpypi/disimpy-<version>-py3-none-any.whl[cu13]"
    ```
 
 7. For a full release, make sure that the `stable` documentation on Read the
    Docs shows the new version.
 
-If the workflow fails, delete the release and its tag, fix the problem, and
-start again from step 2. PyPI does not accept the same version twice. If the
-version is on PyPI, use a new version.
+If only the `assets` job fails, fix the problem and select "Re-run failed
+jobs". Do not select "Re-run all jobs": the `pypi` job and the upload of the
+assets fail for files that are already there.
+
+If another job fails, delete the release and its tag, fix the problem, and
+start again from step 2. PyPI and TestPyPI do not accept the same file twice,
+also after you delete it. The `testpypi` job skips the files that are already
+on TestPyPI, so TestPyPI keeps the old files. If the version is on PyPI, or
+if the files change after the version is on TestPyPI, use a new version.
+
+## Merge a release branch
+
+The repository allows only squash merges. To keep the commits of a release
+branch, for example `release/v0.4.0`, when you merge it into `main`:
+
+1. In the repository settings, allow merge commits.
+2. Merge the pull request into `main` with a merge commit.
+3. In the repository settings, allow only squash merges again.
+
+GitHub deletes the release branch after the merge.
 
 ## Setup
 

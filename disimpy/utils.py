@@ -78,6 +78,7 @@ def vec2vec_rotmat(v, k):
     v = v / np.linalg.norm(v)
     k = k / np.linalg.norm(k)
     axis = np.cross(v, k)
+    axis -= np.dot(axis, v) * v  # Remove the rounding error along `v`
     sin = np.linalg.norm(axis)
     cos = np.dot(v, k)
     if sin < np.finfo(float).eps:

@@ -43,7 +43,7 @@ assets fail for files that are already there.
 
 If another job fails, delete the release and its tag, fix the problem, and
 start again from step 2. PyPI and TestPyPI do not accept the same file twice,
-also after you delete it. The `testpypi` job skips the files that are already
+even after you delete it. The `testpypi` job skips the files that are already
 on TestPyPI, so TestPyPI keeps the old files. If the version is on PyPI, or
 if the files change after the version is on TestPyPI, use a new version.
 

@@ -31,9 +31,6 @@ extensions = [
 # Read the Docs has no GPU, so use the stored outputs of the notebooks
 nbsphinx_execute = "never"
 
-# Add any paths that contain templates here, relative to this directory.
-templates_path = ["_templates"]
-
 # List of patterns, relative to source directory, that match files and
 # directories to ignore when looking for source files.
 # This pattern also affects html_static_path and html_extra_path.
@@ -57,6 +54,8 @@ html_static_path = ["_static"]
 
 html_logo = "_static/logo.png"
 
+html_js_files = [("external_links.js", {"defer": "defer"})]
+
 # Read the Docs builds "latest" from main and "stable" from the latest release
 docs_version = {"latest": " (development)", "stable": " (stable)"}.get(
     os.environ.get("READTHEDOCS_VERSION"), ""
@@ -77,3 +76,14 @@ pygments_dark_style = "stata-dark"
 autodoc_default_options = {
     "imported-members": True,
 }
+
+
+def _relative_readme_links(app, relative_path, parent_docname, content):
+    """Make the documentation links of the README relative."""
+    # The README uses absolute links because GitHub and PyPI also show it
+    if relative_path.name == "README.rst":
+        content[0] = content[0].replace("https://disimpy.readthedocs.io/en/stable/", "")
+
+
+def setup(app):
+    app.connect("include-read", _relative_readme_links)

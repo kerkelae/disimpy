@@ -6,8 +6,7 @@ Requirements
 ############
 
 You need an NVIDIA GPU and an NVIDIA driver. The CUDA toolkit comes from pip
-packages, so you do not need to install it. Disimpy supports Linux and
-Windows.
+packages, so you do not need to install it. Disimpy is tested on Linux.
 
 The extra that you install sets the CUDA version:
 
@@ -68,7 +67,7 @@ commit:
 Automated tests
 ###############
 
-The tests are in the repository and are not included in the package. To
+The tests are in the repository and are not included in the wheel. To
 confirm that the simulator works, clone the repository and run the tests:
 
 .. code-block::

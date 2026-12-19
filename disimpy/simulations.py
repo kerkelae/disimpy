@@ -481,7 +481,7 @@ def _cuda_step_free(r0, step, step_l, seed, walker, t, args):
 
 @cuda.jit(device=True)
 def _cuda_step_sphere(r0, step, step_l, seed, walker, t, args):
-    """Take one step in a sphere. Return True after `max_iter` collisions."""
+    """Take one step in a sphere. Return True if collisions exceed `max_iter`."""
     radius, max_iter, epsilon = args
     iter_idx = 0
     check_intersection = True
@@ -506,7 +506,7 @@ def _cuda_step_sphere(r0, step, step_l, seed, walker, t, args):
 
 @cuda.jit(device=True)
 def _cuda_step_cylinder(r0, step, step_l, seed, walker, t, args):
-    """Take one step in a cylinder. Return True after `max_iter` collisions."""
+    """Take one step in a cylinder. Return True if collisions exceed `max_iter`."""
     radius, R, R_inv, max_iter, epsilon = args
     _cuda_mat_mul(R_inv, r0)  # Move to cylinder frame
     iter_idx = 0
@@ -535,7 +535,7 @@ def _cuda_step_cylinder(r0, step, step_l, seed, walker, t, args):
 
 @cuda.jit(device=True)
 def _cuda_step_ellipsoid(r0, step, step_l, seed, walker, t, args):
-    """Take one step in an ellipsoid. Return True after `max_iter` collisions."""
+    """Take one step in an ellipsoid. Return True if collisions exceed `max_iter`."""
     semiaxes, R, R_inv, max_iter, epsilon = args
     _cuda_mat_mul(R_inv, r0)  # Move to ellipsoid frame
     iter_idx = 0
@@ -563,7 +563,7 @@ def _cuda_step_ellipsoid(r0, step, step_l, seed, walker, t, args):
 
 @cuda.jit(device=True)
 def _cuda_step_mesh(r0, step, step_l, seed, walker, t, args):
-    """Take one step in a mesh. Return True after `max_iter` collisions."""
+    """Take one step in a mesh. Return True if collisions exceed `max_iter`."""
     mesh, voxel_size, max_iter, epsilon, p_cross = args
     # Triangles from `n_membrane` are the boundaries of the voxel
     vertices, faces, triangle_indices, subvoxel_offsets, n_sv, sv_size, n_membrane = (
@@ -684,7 +684,7 @@ def add_noise_to_data(data, sigma, seed=None):
     Parameters
     ----------
     data : numpy.ndarray
-        Data of any shape.
+        Real data of any shape.
     sigma : float
         Standard deviation of the noise in the real and the imaginary channel.
     seed : int, optional
@@ -900,9 +900,9 @@ def simulation(
                 rng = np.random.default_rng(seed)
                 positions = rng.random((n_walkers, 3)) * substrate.voxel_size
             elif substrate.init_pos == "intra":
-                positions = _fill_mesh(n_walkers, substrate, True, seed)
+                positions = _fill_mesh(n_walkers, substrate, True, seed, bs)
             else:
-                positions = _fill_mesh(n_walkers, substrate, False, seed)
+                positions = _fill_mesh(n_walkers, substrate, False, seed, bs)
             if not quiet:
                 print("Finished calculating initial positions")
         if not substrate.periodic:
@@ -1000,11 +1000,11 @@ def simulation(
     if traj:
         trajectories.flush()
 
-    # Check if the intersection algorithm iteration limit was exceeded
+    # Check if the collision limit was exceeded
     iter_exc = d_iter_exc.copy_to_host(stream=stream)
     if np.any(iter_exc):
         warnings.warn(
-            "Maximum number of iterations was exceeded in the collision check "
+            "Maximum number of collisions in one time step was exceeded "
             f"for {np.count_nonzero(iter_exc)} walkers.",
             RuntimeWarning,
             stacklevel=2,

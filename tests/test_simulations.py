@@ -735,12 +735,12 @@ def test_iteration_limit():
         quiet=True,
         seed=SEED,
     )
-    with pytest.warns(RuntimeWarning, match="Maximum number of iterations"):
+    with pytest.warns(RuntimeWarning, match="Maximum number of collisions"):
         signals = simulations.simulation(**args, all_signals=True)
     exceeded = np.isnan(signals[0])
     npt.assert_equal(np.isnan(signals[1]), exceeded)
     npt.assert_equal(0 < np.sum(exceeded) < args["n_walkers"], True)
-    with pytest.warns(RuntimeWarning, match="Maximum number of iterations"):
+    with pytest.warns(RuntimeWarning, match="Maximum number of collisions"):
         signal_sums = simulations.simulation(**args)
     npt.assert_allclose(signal_sums, np.nansum(signals, axis=1), rtol=1e-12)
 

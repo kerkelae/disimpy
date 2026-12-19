@@ -13,7 +13,7 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-# The tests need a GPU. Run them locally before a merge.
+# tests/test_simulations.py needs a GPU. Run it locally before a merge.
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -44,3 +44,19 @@ jobs:
           print(disimpy.__version__)
           ")
           done
+
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.15"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: python -m pip install --upgrade pip
+      - run: python -m pip install ".[cu13]" --group test
+      - run: python -m pytest --ignore=tests/test_simulations.py

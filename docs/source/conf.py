@@ -67,7 +67,13 @@ html_static_path = ["_static"]
 
 html_logo = "_static/logo.png"
 
+# Read the Docs builds "latest" from main and "stable" from the latest release
+docs_version = {"latest": " (development)", "stable": " (stable)"}.get(
+    os.environ.get("READTHEDOCS_VERSION"), ""
+)
+
 html_theme_options = {
+    "announcement": f"{project} v{release} documentation{docs_version}",
     "sidebar_hide_name": True,
 }
 

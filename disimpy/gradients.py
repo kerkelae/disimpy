@@ -86,9 +86,9 @@ def calc_b(gradient, dt):
     trapezoidal rule. Thus, the b-value is the sum of `dt * |q_s|**2` over the
     time steps `s`, where `q_s` is gamma * dt times the sum of the gradient
     from time point 0 to time point `s`, with half the weight on time point 0.
-    The b-value converges to the integral of `|q(t)|**2` as `dt` decreases. The signal
-    attenuation follows the b-value only if the gradient is refocused, that is,
-    if the q-vector at the last time point is zero.
+    The b-value converges to the integral of `|q(t)|**2` as `dt` decreases.
+    The signal attenuation follows the b-value only if the gradient is
+    refocused, that is, if the q-vector at the last time point is zero.
 
     Parameters
     ----------

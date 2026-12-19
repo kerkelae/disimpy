@@ -28,9 +28,10 @@ Status: Phase 6. Phase 1 and Phase 6 wait for the owner steps. Base branch:
 - Trajectories: one `.npy` file with shape `(n_t, n_walkers, 3)`, written
   in chunks with `numpy.lib.format.open_memmap`. This replaces the text file.
 - Seeded results can change if they are correct.
-- Releases: tag `vX.Y.Z` on `main`. GitHub Actions builds the sdist and the
-  wheel and publishes them with PyPI trusted publishing. The GitHub release
-  contains concise release notes.
+- Releases: the owner publishes a GitHub release with the tag `vX.Y.Z` on
+  `main` and concise release notes. GitHub Actions builds the sdist and the
+  wheel and publishes them with PyPI trusted publishing. A pre-release goes to
+  TestPyPI only. `RELEASING.md` gives the steps.
 - Sources: the `dev` branch and pull request #40 are references only. Review
   each part before you use it. Do not merge these branches.
 
@@ -137,8 +138,10 @@ Gate: the references and the benchmark results are recorded.
 - [x] Use Dependabot for GitHub Actions only.
   - Evidence: monthly grouped updates with a 7-day cooldown. Dependabot reads
     the configuration from `main`, so it starts after the release merge.
-- [ ] Repository settings: read-only workflow token (done), a required CI check
-  on `main`, and secret scanning.
+- [ ] Repository settings: read-only workflow token (done), required CI and
+  Read the Docs checks on `main`, secret scanning with push protection, the
+  `testpypi` and `pypi` environments for `v*` tags, and Read the Docs builds
+  of pull requests.
 - [x] Add the release workflow. The owner must add the trusted publishers on
   PyPI and TestPyPI.
   - Evidence: `.github/workflows/release.yml` runs on `v*` tags. Pre-release
@@ -146,6 +149,10 @@ Gate: the references and the benchmark results are recorded.
     `0.4.0.dev0` or `0.4.0rc1`) is a pre-release. `actionlint` and `zizmor`
     pass. The publishers and the `testpypi` and `pypi` environments are still
     to do.
+  - Evidence: the workflow now runs when a GitHub release is published, as in
+    dexsnake. The notes are written by hand. The pre-release flag must agree
+    with the version. A full release must be on `main` and pass CI there.
+    `actionlint` and `zizmor` pass.
 - [x] Rename `license.txt` to `LICENSE`. Check the name of the Read the Docs
   configuration file. Add `CITATION.cff` for the JOSS paper.
   - Evidence: `.readthedocs.yaml` is the documented name. `cffconvert
@@ -391,9 +398,11 @@ Gate: the benchmarks show the gains, and all GPU tests pass.
 
 ### 6. Release
 
-- [ ] Publish `0.4.0rc1` to TestPyPI. Install it in a clean environment on
-  Linux and, if possible, on Windows.
-- [ ] Merge `release/v0.4.0` into `main`. Tag `v0.4.0`. Publish to PyPI.
+- [ ] Publish the pre-release `v0.4.0rc1` from `release/v0.4.0` to
+  TestPyPI. Install it in a clean environment on Linux and, if possible, on
+  Windows.
+- [ ] Merge `release/v0.4.0` into `main`. Publish the release `v0.4.0` from
+  `main` to PyPI.
 - [ ] Delete `PLAN.md`. Delete the stale branches. Close pull request #40.
 
 ## Parts to review in other branches

@@ -32,6 +32,8 @@ def interpolate_gradient(gradient, dt, n_t):
         Duration of a time step of the interpolated gradient array in s.
     """
     gradient = utils._array("gradient", gradient, ("n_measurements", "n_t", 3))
+    if gradient.shape[1] < 2:
+        raise ValueError("`gradient` must have at least two time points.")
     dt = utils._real("dt", dt)
     if dt <= 0:
         raise ValueError("`dt` must be positive.")

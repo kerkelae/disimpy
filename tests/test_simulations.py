@@ -735,12 +735,12 @@ def test_iteration_limit():
         quiet=True,
         seed=SEED,
     )
-    with pytest.warns(RuntimeWarning, match="Maximum number of iterations"):
+    with pytest.warns(RuntimeWarning, match="Maximum number of collisions"):
         signals = simulations.simulation(**args, all_signals=True)
     exceeded = np.isnan(signals[0])
     npt.assert_equal(np.isnan(signals[1]), exceeded)
     npt.assert_equal(0 < np.sum(exceeded) < args["n_walkers"], True)
-    with pytest.warns(RuntimeWarning, match="Maximum number of iterations"):
+    with pytest.warns(RuntimeWarning, match="Maximum number of collisions"):
         signal_sums = simulations.simulation(**args)
     npt.assert_allclose(signal_sums, np.nansum(signals, axis=1), rtol=1e-12)
 
@@ -768,6 +768,26 @@ def test_trajectories(tmp_path):
     npt.assert_equal(traj_positions, positions)
     npt.assert_equal(trajectories[-1], positions)
     npt.assert_equal(np.all(np.linalg.norm(trajectories, axis=2) < 5e-6), True)
+    # With 6e6 walkers, the GPU keeps the trajectories of one time point at a time
+    _, positions = simulations.simulation(
+        int(6e6),
+        2e-9,
+        np.zeros((1, 4, 3)),
+        dt,
+        substrates.free(),
+        traj=tmp_path / "traj.npy",
+        final_pos=True,
+        quiet=True,
+        seed=SEED,
+    )
+    trajectories = np.load(tmp_path / "traj.npy")
+    npt.assert_equal(trajectories[0], 0)
+    npt.assert_allclose(
+        np.linalg.norm(np.diff(trajectories, axis=0), axis=2),
+        np.sqrt(6 * 2e-9 * dt),
+        rtol=1e-12,
+    )
+    npt.assert_equal(trajectories[-1], positions)
 
 
 def test_seed():

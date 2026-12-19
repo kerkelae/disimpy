@@ -24,7 +24,7 @@ def test_interpolate_gradient():
     n_t = int(1e5)
     interp_g, interp_dt = gradients.interpolate_gradient(gradient, dt, n_t)
     npt.assert_equal(interp_g.shape, (1, n_t, 3))
-    npt.assert_almost_equal(interp_dt, dt * gradient.shape[1] / n_t)
+    npt.assert_allclose(interp_dt, dt * (gradient.shape[1] - 1) / (n_t - 1), rtol=1e-15)
     npt.assert_almost_equal(np.max(interp_g), np.max(gradient))
     npt.assert_almost_equal(np.min(interp_g), np.min(gradient))
     npt.assert_allclose(
@@ -32,16 +32,20 @@ def test_interpolate_gradient():
         1,
         rtol=1e-5,
     )
+    npt.assert_raises(
+        ValueError, gradients.interpolate_gradient, gradient[:, :1], dt, n_t
+    )
 
 
 def test_calc_q():
     gradient, dt = example_gradient()
     q = gradients.calc_q(gradient, dt)
     npt.assert_equal(q.shape, gradient.shape)
+    npt.assert_equal(q[:, 0], 0)
     for i in np.linspace(0, gradient.shape[1] - 1, 10).astype(int):
         npt.assert_almost_equal(
-            q[:, i - 1, :],
-            gradients.GAMMA * np.trapezoid(gradient[:, 0:i, :], dx=dt, axis=1),
+            q[:, i, :],
+            gradients.GAMMA * np.trapezoid(gradient[:, 0 : i + 1, :], dx=dt, axis=1),
         )
 
 

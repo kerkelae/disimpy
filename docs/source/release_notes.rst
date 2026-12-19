@@ -24,7 +24,7 @@ Installation
 - Numba-CUDA-MLIR must be version 0.6.1 or newer and older than 0.7.
 - Disimpy needs Python 3.11 or newer and NumPy 2. Numba, SciPy, and pytest are
   not dependencies any more. Matplotlib is in the optional :code:`plot` extra.
-- Disimpy supports Linux and Windows.
+- Disimpy is tested on Linux.
 
 Changes to the API
 ******************
@@ -66,7 +66,7 @@ Changes to the API
   normal to the y-axis or the z-axis, or if the sampled space is empty.
   Before, the sampling could put walkers on the wrong side of the surface or
   not stop.
-- The package does not contain the tests. ``disimpy.tests`` and
+- The wheel does not contain the tests. ``disimpy.tests`` and
   ``disimpy.tests.test_all()`` are removed. To check an installation, see
   :doc:`installation`.
 - The meshes for the tutorial are ``disimpy/data/example_mesh.npz`` and

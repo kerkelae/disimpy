@@ -407,7 +407,7 @@ def test__cuda_step_sphere():
     positions = np.zeros((4, 3))
     test_kernel[1, 128](step_ls, max_iters, exceeded, positions)
     npt.assert_equal(exceeded, [False, False, True, False])
-    npt.assert_allclose(positions[[0, 1, 3], 0], [0.5, -0.5, -0.5], atol=1e-9)
+    npt.assert_allclose(positions[:, 0], [0.5, -0.5, -1, -0.5], atol=1e-9)
 
 
 def test__fill_ellipsoid():

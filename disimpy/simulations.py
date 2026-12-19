@@ -87,7 +87,7 @@ def _philox(c0, c1, c2, c3, seed):
 
 @cuda.jit(device=True)
 def _uniform(a, b):
-    """Return a random number in (0, 1) from two random 32-bit integers."""
+    """Return a random number in (0, 1] from two random 32-bit integers."""
     x = (uint64(a) << uint64(21)) ^ (uint64(b) >> uint64(11))
     return (float64(x) + 0.5) * 2.0**-53
 
@@ -502,9 +502,11 @@ def _cuda_step_sphere(r0, step, step_l, seed, walker, t, args):
             step_l -= d + epsilon
         else:
             check_intersection = False
+    if check_intersection and iter_idx > max_iter:
+        return True
     for i in range(3):
         r0[i] = r0[i] + step[i] * step_l
-    return check_intersection and iter_idx > max_iter
+    return False
 
 
 @cuda.jit(device=True)
@@ -529,9 +531,11 @@ def _cuda_step_cylinder(r0, step, step_l, seed, walker, t, args):
             check_intersection = False
     _cuda_mat_mul(R, step)  # Move back to lab frame
     _cuda_mat_mul(R, r0)  # Move back to lab frame
+    if check_intersection and iter_idx > max_iter:
+        return True
     for i in range(3):
         r0[i] = r0[i] + step[i] * step_l
-    return check_intersection and iter_idx > max_iter
+    return False
 
 
 @cuda.jit(device=True)
@@ -555,9 +559,11 @@ def _cuda_step_ellipsoid(r0, step, step_l, seed, walker, t, args):
             check_intersection = False
     _cuda_mat_mul(R, step)  # Move back to lab frame
     _cuda_mat_mul(R, r0)  # Move back to lab frame
+    if check_intersection and iter_idx > max_iter:
+        return True
     for i in range(3):
         r0[i] = r0[i] + step[i] * step_l
-    return check_intersection and iter_idx > max_iter
+    return False
 
 
 @cuda.jit(device=True)
@@ -647,9 +653,11 @@ def _cuda_step_mesh(r0, step, step_l, seed, walker, t, args):
                 _cuda_crossing(r0, step, min_d, normal, epsilon)
             step_l -= min_d
 
+    if check_intersection and iter_idx > max_iter:
+        return True
     for i in range(3):
         r0[i] = r0[i] + step[i] * step_l
-    return check_intersection and iter_idx > max_iter
+    return False
 
 
 @cuda.jit()

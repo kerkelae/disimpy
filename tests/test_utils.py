@@ -33,7 +33,7 @@ def test_vec2vec_rotmat_parallel():
             R = utils.vec2vec_rotmat(v, k)
             npt.assert_allclose(R @ R.T, np.eye(3), atol=1e-12)
             npt.assert_allclose(np.linalg.det(R), 1)
-            npt.assert_allclose(R @ v, k / np.linalg.norm(k), atol=1e-6)
+            npt.assert_allclose(R @ v, k / np.linalg.norm(k), atol=1e-12)
 
 
 def test__rotation():

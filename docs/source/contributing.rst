@@ -96,6 +96,7 @@ confirm that it works as expected by executing the following in
     make html
 
 This will generate a local copy of the documentation in ``docs/_build/html``.
+Read the Docs also builds a preview of the documentation for each pull request.
 Once the changes are merged with the main branch, the online documentation is
 automatically updated. Requirements for generating the documentation locally
 are in the ``docs`` dependency group of ``pyproject.toml``, and they can be

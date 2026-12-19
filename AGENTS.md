@@ -27,7 +27,7 @@ Update this file when the layout or the commands change.
 - `test_simulations.py` needs a physical NVIDIA GPU. The other tests run on a
   CPU.
 - Benchmark: `python benchmarks/run.py OUTPUT.json`, then
-  `python benchmarks/run.py --compare OUTPUT.json benchmarks/results/main.json`.
+  `python benchmarks/run.py --compare OUTPUT.json benchmarks/results/v0.4.0.json`.
   Select scenarios with `--scenarios NAME ...` and the number of walkers with
   `--n-walkers N`. The comparison needs results from the same GPU.
 

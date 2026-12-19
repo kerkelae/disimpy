@@ -3,15 +3,13 @@
 Disimpy simulates diffusion-weighted MR signals with Monte Carlo random walks
 on NVIDIA GPUs.
 
-During v0.4.0 development, read `PLAN.md` before you start work.
-
 ## Layout
 
 - `disimpy/gradients.py`: gradient arrays, q-vectors, and b-values.
 - `disimpy/substrates.py`: free, sphere, cylinder, ellipsoid, and mesh
   substrates.
 - `disimpy/simulations.py`: the `simulation` function and the CUDA kernels.
-- `disimpy/utils.py`: rotations and plots.
+- `disimpy/utils.py`: input checks, rotations, and plots.
 - `disimpy/data/`: meshes for the tutorial.
 - `tests/`: tests. `tests/data/`: test data.
 - `docs/source/`: Sphinx documentation and notebooks.
@@ -36,9 +34,9 @@ Update this file when the layout or the commands change.
 ## Rules
 
 - Write in British English.
-- Do not mention AI tools or assistants (for example, Claude or Codex) in code,
-  comments, documentation, commit messages, branch names, or pull requests.
-  Do not add AI attribution or co-author trailers.
+- Do not mention AI tools or assistants in code, comments, documentation,
+  commit messages, branch names, or pull requests. Do not add AI attribution
+  or co-author trailers.
 - Use FP64 for all floating-point computation on the host and on the GPU.
 - Use SI units.
 - Keep the code simple. Use array operations. Do not add abstractions or
@@ -53,9 +51,6 @@ Update this file when the layout or the commands change.
   on the same GPU, and with a numerical regression check.
 
 ## Conventions
-
-These are the target conventions for v0.4.0. `PLAN.md` lists the code that
-does not follow them yet.
 
 Terms:
 
@@ -81,9 +76,10 @@ Shapes (the xyz axis is always the last axis):
 Data types: `float64` for real values, `int64` for indices, `bool` for masks.
 
 Docstrings: numpydoc. A private function has a one-line summary. A public
-function also has `Parameters` and `Returns` sections that give the type, the
-shape, and the unit. Write types as `numpy.ndarray`, `float`, `int`, `bool`,
-and `str`. Make each underline the same length as its heading.
+function also has a `Parameters` section and, if it returns a value, a
+`Returns` section. These sections give the type, the shape, and the unit.
+Write types as `numpy.ndarray`, `float`, `int`, `bool`, and `str`. Make each
+underline the same length as its heading.
 
 Errors: raise `TypeError` for a wrong type and `ValueError` for a wrong value.
 Use f-strings, for example `` f"`n_walkers` must be a positive integer." ``.
@@ -92,8 +88,7 @@ Give each warning a category and `stacklevel=2`.
 
 ## Git and pull requests
 
-- During v0.4.0 development, branch from `release/v0.4.0` and open pull
-  requests into it.
+- Branch from `main` and open pull requests into `main`.
 - Use lowercase kebab-case branch names that describe the change, for example
   `fix-time-grid`.
 - Put one topic in each pull request. Write commit subjects in the imperative

@@ -15,8 +15,9 @@ example `v0.4.0`.
    pass on `main`. For a pre-release, the pull request can go into another
    branch.
 4. On GitHub, draft a new release. Make a new tag `v<version>` on the commit
-   from step 3. Write concise release notes. Select "Set as a pre-release" for
-   a pre-release only. Publish the release.
+   from step 3. For the release notes, write a short summary of the entry in
+   `docs/source/release_notes.rst` and a link to it. Select "Set as a
+   pre-release" for a pre-release only. Publish the release.
 5. The `release.yml` workflow does these steps:
    - It makes sure that the tag is `v` and the version, and that the
      pre-release flag agrees with the version.
@@ -46,17 +47,6 @@ start again from step 2. PyPI and TestPyPI do not accept the same file twice,
 even after you delete it. The `testpypi` job skips the files that are already
 on TestPyPI, so TestPyPI keeps the old files. If the version is on PyPI, or
 if the files change after the version is on TestPyPI, use a new version.
-
-## Merge a release branch
-
-The repository allows only squash merges. To keep the commits of a release
-branch, for example `release/v0.4.0`, when you merge it into `main`:
-
-1. In the repository settings, allow merge commits.
-2. Merge the pull request into `main` with a merge commit.
-3. In the repository settings, allow only squash merges again.
-
-GitHub deletes the release branch after the merge.
 
 ## Setup
 

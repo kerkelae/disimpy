@@ -4,26 +4,17 @@
 # list see the documentation:
 # https://www.sphinx-doc.org/en/master/usage/configuration.html
 
-# -- Path setup --------------------------------------------------------------
-
-# If extensions (or modules to document with autodoc) are in another directory,
-# add these directories to sys.path here. If the directory is relative to the
-# documentation root, use os.path.abspath to make it absolute, like shown here.
-
 import os
-import sys
-
-sys.path.insert(0, os.path.abspath(".."))
-
+from importlib import metadata
 
 # -- Project information -----------------------------------------------------
 
 project = "Disimpy"
-copyright = " Leevi Kerkelä"
+copyright = "Leevi Kerkelä"
 author = "Leevi Kerkelä"
 
 # The full version, including alpha/beta/rc tags
-release = "0.3.0"
+release = metadata.version("disimpy")
 
 
 # -- General configuration ---------------------------------------------------
@@ -37,8 +28,8 @@ extensions = [
     "nbsphinx",
 ]
 
-# Add any paths that contain templates here, relative to this directory.
-templates_path = ["_templates"]
+# Read the Docs has no GPU, so use the stored outputs of the notebooks
+nbsphinx_execute = "never"
 
 # List of patterns, relative to source directory, that match files and
 # directories to ignore when looking for source files.
@@ -63,7 +54,15 @@ html_static_path = ["_static"]
 
 html_logo = "_static/logo.png"
 
+html_js_files = [("external_links.js", {"defer": "defer"})]
+
+# Read the Docs builds "latest" from main and "stable" from the latest release
+docs_version = {"latest": " (development)", "stable": " (stable)"}.get(
+    os.environ.get("READTHEDOCS_VERSION"), ""
+)
+
 html_theme_options = {
+    "announcement": f"{project} v{release} documentation{docs_version}",
     "sidebar_hide_name": True,
 }
 
@@ -77,3 +76,14 @@ pygments_dark_style = "stata-dark"
 autodoc_default_options = {
     "imported-members": True,
 }
+
+
+def _relative_readme_links(app, relative_path, parent_docname, content):
+    """Make the documentation links of the README relative."""
+    # The README uses absolute links because GitHub and PyPI also show it
+    if relative_path.name == "README.rst":
+        content[0] = content[0].replace("https://disimpy.readthedocs.io/en/stable/", "")
+
+
+def setup(app):
+    app.connect("include-read", _relative_readme_links)

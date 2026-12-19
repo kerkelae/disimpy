@@ -1,37 +1,45 @@
-"""This module contains code for creating and manipulating gradient arrays.
+"""Create gradient arrays and calculate q-vectors and b-values.
 
-Gradient arrays are numpy.ndarray instances with shape (number of measurements,
-number of time points, 3). Gradient array elements are floats representing the
-gradient magnitude in SI units (T/m).
+A gradient array has the shape (n_measurements, n_t, 3) and contains the
+gradient in T/m at each time point. Time point `i` is at time `i * dt`, so a
+gradient array with `n_t` time points has the duration `(n_t - 1) * dt`.
 """
 
 import numpy as np
 
 from . import utils
 
-
-GAMMA = 267.513e6  # Gyromagnetic ratio of the simulated spins
+GAMMA = 267.513e6  # Gyromagnetic ratio of the proton in rad/s/T
 
 
 def interpolate_gradient(gradient, dt, n_t):
-    """Interpolate the gradient array to have `n_t` time points.
+    """Interpolate a gradient array linearly to `n_t` time points.
 
     Parameters
     ----------
     gradient : numpy.ndarray
-        Gradient array with shape (n of measurements, n of time points, 3).
+        Gradient array with shape (n_measurements, n_t, 3) in T/m.
     dt : float
-        Duration of a time step in the gradient array.
+        Duration of a time step in s.
     n_t : int
-        The number of time points in the gradient array after interpolation.
+        Number of time points after the interpolation.
 
     Returns
     -------
-    interp_g : numpy.ndarray
-        Interpolated gradient array.
+    gradient : numpy.ndarray
+        Gradient array with shape (n_measurements, n_t, 3) in T/m.
     dt : float
-        Duration of a time step in the interpolated gradient array.
+        Duration of a time step of the interpolated gradient array in s.
     """
+    gradient = utils._array("gradient", gradient, ("n_measurements", "n_t", 3))
+    if gradient.shape[1] < 2:
+        raise ValueError("`gradient` must have at least two time points.")
+    dt = utils._real("dt", dt)
+    if dt <= 0:
+        raise ValueError("`dt` must be positive.")
+    n_t = utils._integer("n_t", n_t)
+    if n_t < 2:
+        raise ValueError("`n_t` must be at least 2.")
     T = dt * (gradient.shape[1] - 1)
     dt = T / (n_t - 1)
     interp_g = np.zeros((gradient.shape[0], n_t, 3))
@@ -46,20 +54,24 @@ def interpolate_gradient(gradient, dt, n_t):
 
 
 def calc_q(gradient, dt):
-    """Calculate the q-vector array corresponding to the gradient array.
+    """Calculate the q-vectors at the time points with the trapezoidal rule.
 
     Parameters
     ----------
     gradient : numpy.ndarray
-        Gradient array with shape (n of measurements, n of time points, 3).
+        Gradient array with shape (n_measurements, n_t, 3) in T/m.
     dt : float
-        Duration of a time step in the gradient array.
+        Duration of a time step in s.
 
     Returns
     -------
     q : numpy.ndarray
-        q-vector array.
+        q-vectors with shape (n_measurements, n_t, 3) in rad/m.
     """
+    gradient = utils._array("gradient", gradient, ("n_measurements", "n_t", 3))
+    dt = utils._real("dt", dt)
+    if dt <= 0:
+        raise ValueError("`dt` must be positive.")
     q = GAMMA * np.concatenate(
         (
             np.zeros((gradient.shape[0], 1, 3)),
@@ -71,144 +83,182 @@ def calc_q(gradient, dt):
 
 
 def calc_b(gradient, dt):
-    """Calculate b-values of the gradient array.
+    """Calculate the b-values of the phases that the simulation calculates.
+    The simulation adds the phases at the time points with the weights of the
+    trapezoidal rule. Thus, the b-value is the sum of `dt * |q_s|**2` over the
+    time steps `s`, where `q_s` is gamma * dt times the sum of the gradient
+    from time point 0 to time point `s`, with half the weight on time point 0.
+    The b-value converges to the integral of `|q(t)|**2` as `dt` decreases.
+    The signal attenuation follows the b-value only if the gradient is
+    refocused, that is, if the q-vector at the last time point is zero.
 
     Parameters
     ----------
     gradient : numpy.ndarray
-        Gradient array with shape (n of measurements, n of time points, 3).
+        Gradient array with shape (n_measurements, n_t, 3) in T/m.
     dt : float
-        Duration of a time step in gradient array.
+        Duration of a time step in s.
 
     Returns
     -------
     b : numpy.ndarray
-        b-values.
+        b-values with shape (n_measurements,) in s/m^2.
     """
-    q = calc_q(gradient, dt)
-    b = np.trapz(np.linalg.norm(q, axis=2) ** 2, axis=1, dx=dt)
+    gradient = utils._array("gradient", gradient, ("n_measurements", "n_t", 3))
+    dt = utils._real("dt", dt)
+    if dt <= 0:
+        raise ValueError("`dt` must be positive.")
+    w = np.ones(gradient.shape[1])
+    w[[0, -1]] = 0.5
+    q = GAMMA * dt * np.cumsum(w[:, np.newaxis] * gradient, axis=1)[:, :-1]
+    b = dt * np.sum(q**2, axis=(1, 2))
     return b
 
 
 def set_b(gradient, dt, b):
-    """Scale the gradient array magnitude to correspond to given b-values.
+    """Scale a gradient array so that it has the given b-values.
 
     Parameters
     ----------
     gradient : numpy.ndarray
-        Gradient array with shape (n of measurements, n of time points, 3).
+        Gradient array with shape (n_measurements, n_t, 3) in T/m.
     dt : float
-        Duration of a time step in gradient array.
+        Duration of a time step in s.
     b : float or numpy.ndarray
-        b-value or an array of b-values with length equal to n of measurements.
+        b-value or b-values with shape (n_measurements,) in s/m^2.
 
     Returns
     -------
-    scaled_g : numpy.ndarray
-        Scaled gradient array.
+    gradient : numpy.ndarray
+        Scaled gradient array with shape (n_measurements, n_t, 3) in T/m.
     """
-    b = np.asarray(b)
-    if np.any(np.isclose(calc_b(gradient, dt), 0)):
-        raise Exception("b-value can not be changed for measurements with b = 0")
-    ratio = b / calc_b(gradient, dt)
-    scaled_g = gradient * np.sqrt(ratio)[:, np.newaxis, np.newaxis]
-    return scaled_g
+    gradient = utils._array("gradient", gradient, ("n_measurements", "n_t", 3))
+    dt = utils._real("dt", dt)
+    if dt <= 0:
+        raise ValueError("`dt` must be positive.")
+    b = utils._array("b", np.broadcast_to(b, gradient.shape[:1]), ("n_measurements",))
+    if np.any(b < 0):
+        raise ValueError("`b` must not be negative.")
+    b_0 = calc_b(gradient, dt)
+    if np.any(np.isclose(b_0, 0)):
+        raise ValueError("`gradient` must not contain measurements with b = 0.")
+    return gradient * np.sqrt(b / b_0)[:, np.newaxis, np.newaxis]
 
 
 def rotate_gradient(gradient, Rs):
-    """Rotate the gradient array of each measurement according to the
-    corresponding rotation matrix.
+    """Rotate the gradient of each measurement with its rotation matrix.
 
     Parameters
     ----------
     gradient : numpy.ndarray
-        Gradient array with shape (n of measurements, n of time points, 3).
+        Gradient array with shape (n_measurements, n_t, 3) in T/m.
     Rs : numpy.ndarray
-        Rotation matrix array with shape (n of measurements, 3, 3).
+        Rotation matrices with shape (n_measurements, 3, 3).
 
     Returns
     -------
-    g : numpy.ndarray
-        Rotated gradient array.
+    gradient : numpy.ndarray
+        Rotated gradient array with shape (n_measurements, n_t, 3) in T/m.
     """
-    g = np.zeros(gradient.shape)
-    for i, R in enumerate(Rs):
-        if not np.isclose(np.linalg.det(R), 1) or not np.all(
-            np.isclose(R.T, np.linalg.inv(R))
-        ):
-            raise ValueError(f"Rs[{i}] ({R}) is not a valid rotation matrix")
-        g[i, :, :] = np.matmul(R, gradient[i, :, :].T).T
-    return g
+    gradient = utils._array("gradient", gradient, ("n_measurements", "n_t", 3))
+    Rs = utils._array("Rs", Rs, (len(gradient), 3, 3))
+    Rs = np.array([utils._rotation(f"Rs[{i}]", R) for i, R in enumerate(Rs)])
+    return np.einsum("mij,mtj->mti", Rs, gradient)
 
 
 def pgse(delta, DELTA, n_t, bvals, bvecs):
-    """Generate a pulsed gradient spin echo gradient array.
+    """Generate a pulsed gradient spin echo gradient array with rectangular
+    pulses. The first pulse is from 0 to `delta` and the second pulse is from
+    `DELTA` to `DELTA + delta`.
 
     Parameters
     ----------
-    delta: float
-        Diffusion encoding time.
+    delta : float
+        Pulse duration in s.
     DELTA : float
-        Diffusion time.
+        Pulse separation (from the start of the first pulse to the start of the
+        second pulse) in s.
     n_t : int
-        The number of time points in the generated gradient array.
+        Number of time points.
     bvals : float or numpy.ndarray
-        b-value or an array of b-values.
+        b-values with shape (n_measurements,) in s/m^2.
     bvecs : numpy.ndarray
-        b-vector or array of b-vectors.
+        Directions of the gradient with shape (n_measurements, 3). A direction
+        can be zero if its b-value is zero.
 
     Returns
     -------
     gradient : numpy.ndarray
-        Gradient array.
+        Gradient array with shape (n_measurements, n_t, 3) in T/m.
     dt : float
-        Duration of a time step in the gradient array.
+        Duration of a time step in s.
     """
-    gradient = np.zeros((1, int(1e6), 3))
+    delta = utils._real("delta", delta)
+    DELTA = utils._real("DELTA", DELTA)
+    if not 0 < delta <= DELTA:
+        raise ValueError("`delta` must be positive and not larger than `DELTA`.")
+    n_t = utils._integer("n_t", n_t)
+    if n_t < 2:
+        raise ValueError("`n_t` must be at least 2.")
+    bvals = utils._array("bvals", np.atleast_1d(bvals), ("n_measurements",))
+    if np.any(bvals < 0):
+        raise ValueError("`bvals` must not be negative.")
+    bvecs = utils._array("bvecs", np.atleast_2d(bvecs), (len(bvals), 3))
+    norms = np.linalg.norm(bvecs, axis=1)
+    if np.any((norms == 0) & (bvals > 0)):
+        raise ValueError("`bvecs` must not be zero if the b-value is positive.")
+
+    # Each sample is the fraction of its trapezoidal-rule interval that a pulse
+    # covers, so that the area of each pulse is exactly `delta`
     T = delta + DELTA
-    dt = T / (gradient.shape[1] - 1)
-    gradient[0, 1 : np.round(delta / dt).astype(int), 0] = 1
-    gradient[0, -np.round(delta / dt).astype(int) : -1, 0] = -1
-    gradient, dt = interpolate_gradient(gradient, dt, n_t)
-    gradient = np.concatenate([gradient for _ in bvals], axis=0)
-    gradient = set_b(gradient, dt, bvals)
-    Rs = np.zeros((len(bvals), 3, 3))
-    for i, bvec in enumerate(bvecs):
-        Rs[i] = utils.vec2vec_rotmat(np.array([1.0, 0.0, 0.0]), bvec)
-    gradient = rotate_gradient(gradient, Rs)
+    dt = T / (n_t - 1)
+    t = np.linspace(0, T, n_t)
+    lo = np.maximum(t - dt / 2, 0)
+    hi = np.minimum(t + dt / 2, T)
+    pulse_1 = np.clip(np.minimum(hi, delta) - lo, 0, None) / (hi - lo)
+    pulse_2 = np.clip(hi - np.maximum(lo, DELTA), 0, None) / (hi - lo)
+    waveform = (pulse_1 - pulse_2)[np.newaxis, :, np.newaxis] * np.array([1.0, 0, 0])
+    amplitudes = np.sqrt(bvals / calc_b(waveform, dt)[0])
+    directions = np.divide(
+        bvecs,
+        norms[:, np.newaxis],
+        out=np.zeros_like(bvecs),
+        where=norms[:, np.newaxis] > 0,
+    )
+    gradient = (
+        amplitudes[:, np.newaxis, np.newaxis]
+        * waveform[:, :, 0:1]
+        * directions[:, np.newaxis, :]
+    )
     return gradient, dt
 
 
 def load_camino_scheme_file(path):
-    """Generate a gradient array from a Camino general waveform scheme file. All
-    waveforms must have the same number of steps and the same time step
-    duration. For details, see
-    http://camino.cs.ucl.ac.uk/index.php?n=Tutorials.GenwaveTutorial.
+    """Load a gradient array from a Camino general waveform scheme file. All
+    waveforms must have the same number of time points and the same time step.
+    See http://camino.cs.ucl.ac.uk/index.php?n=Tutorials.GenwaveTutorial.
 
     Parameters
     ----------
-    path : str
-        Path to the Camino scheme file.
+    path : str or os.PathLike
+        Path of the scheme file.
 
     Returns
     -------
     gradient : numpy.ndarray
-        Gradient array.
+        Gradient array with shape (n_measurements, n_t, 3) in T/m.
     dt : float
-        Duration of a time step in the gradient array.
+        Duration of a time step in s.
     """
-    with open(path, "r") as file:
+    with open(path) as file:
         if file.readline().strip() != "VERSION: GRADIENT_WAVEFORM":
-            raise Exception(
-                "The scheme file does not start with 'VERSION: GRADIENT_WAVEFORM'"
+            raise ValueError(
+                "The scheme file must start with 'VERSION: GRADIENT_WAVEFORM'."
             )
-    scheme = np.loadtxt(path, skiprows=1)
+    scheme = np.loadtxt(path, skiprows=1, ndmin=2)
     dts = scheme[:, 1]
     if len(set(dts)) != 1:
-        raise Exception(
-            "Not all rows of the scheme file have the same time step duration. "
-            "Disimpy does not support scheme files with multiple time step durations."
-        )
+        raise ValueError("All rows of the scheme file must have the same `dt`.")
     dt = dts[0]
     gradient = scheme[:, 2::].reshape(len(scheme), -1, 3)
     return gradient, dt

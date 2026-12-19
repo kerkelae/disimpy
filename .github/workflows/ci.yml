@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "release/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# tests/test_simulations.py needs a GPU. Run it locally before a merge.
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.15"
+      - run: python -m pip install --upgrade pip build
+      - run: python -m pip install --group lint
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: python -m build
+      - name: Install the wheel with each CUDA extra and load its data
+        run: |
+          for extra in cu12 cu13; do
+            python -m venv /tmp/$extra
+            /tmp/$extra/bin/python -m pip install "$(ls dist/*.whl)[$extra]"
+            (cd /tmp && /tmp/$extra/bin/python -c "
+          from importlib.resources import files
+          import numpy as np
+          import disimpy
+          data = files('disimpy') / 'data'
+          np.load(data / 'example_mesh.npz')['faces']
+          assert (data / 'neuron_mesh.stl').is_file()
+          print(disimpy.__version__)
+          ")
+          done
+
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.15"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: python -m pip install --upgrade pip
+      - run: python -m pip install ".[cu13]" --group test
+      - run: python -m pytest --ignore=tests/test_simulations.py

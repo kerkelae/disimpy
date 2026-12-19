@@ -2,8 +2,8 @@
 Reference
 *********
 
-``disimpy.gradients``
-#####################
+disimpy.gradients
+#################
 
 .. automodule:: disimpy.gradients
 .. autofunction:: disimpy.gradients.calc_b

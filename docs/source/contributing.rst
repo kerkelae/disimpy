@@ -47,22 +47,26 @@ a-fork>`_.
 
 .. tip::
 
-   When making changes to the code, it is recommended to use the `conda
-   environment
-   <https://conda.io/projects/conda/en/latest/user-guide/tasks/manage-environments.html#creating-an-environment-from-an-environment-yml-file>`_
-   in the file ``development_environment.yml`` and to install the package in
-   editable mode by executing the following in the root directory of the
-   repository:
+   When making changes to the code, install the package in editable mode
+   with the development dependencies by executing the following in the root
+   directory of the repository (pip 25.1 or later):
 
    .. code-block::
 
-        pip install -e .
+        pip install -e ".[cu13]" --group dev
 
 Code style
 ##########
 
-All code should be formatted with `Black <https://github.com/psf/black>`_ using
-the default settings and documented following the `Numpy docstring conventions
+All code should be linted and formatted with `Ruff
+<https://docs.astral.sh/ruff/>`_ using the settings in :code:`pyproject.toml`:
+
+.. code-block::
+
+   ruff check .
+   ruff format .
+
+All code should be documented following the `Numpy docstring conventions
 <https://numpydoc.readthedocs.io/en/latest/format.html>`_ (except trivial
 internal functions).
 
@@ -72,10 +76,12 @@ Tests
 It is important to make sure that your changes have not broken
 anything by running all tests:
 
-.. code-block:: python
+.. code-block::
 
-   from disimpy.tests import test_all
-   test_all()
+   python -m pytest
+
+The simulation tests need an NVIDIA GPU. CI does not run the simulation
+tests, so run them before you open a pull request.
 
 Documentation
 #############
@@ -90,10 +96,22 @@ confirm that it works as expected by executing the following in
     make html
 
 This will generate a local copy of the documentation in ``docs/_build/html``.
-Once the changes are merged with the master branch, the online documentation is
+Read the Docs also builds a preview of the documentation for each pull request.
+Once the changes are merged with the main branch, the online documentation is
 automatically updated. Requirements for generating the documentation locally
-are listed in ``docs/requirements.txt``, and they can be installed with pip:
+are in the ``docs`` dependency group of ``pyproject.toml``, and they can be
+installed with pip:
 
 .. code-block::
 
-    pip install -r docs/requirements.txt
+    pip install --group docs
+
+The build also needs `pandoc <https://pandoc.org/installing.html>`_. The build
+does not run the notebooks, so if a change affects the results in a notebook,
+run the notebook again on a GPU and commit it with its outputs.
+
+Releases
+########
+
+A published GitHub release starts the release workflow. The release steps are
+in `RELEASING.md <https://github.com/kerkelae/disimpy/blob/main/RELEASING.md>`_.

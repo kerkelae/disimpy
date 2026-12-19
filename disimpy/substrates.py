@@ -1,15 +1,13 @@
-"""This module contains code for creating substrate objects.
-
-Substrate objects are used for storing information about the simulated
-microstructure.
-"""
+"""Create substrate objects. A substrate object stores the simulated
+microstructure."""
 
 import numpy as np
-import numba
+
+from . import utils
 
 
 class _Substrate:
-    """Class for storing information about the simulated microstructure."""
+    """Simulated microstructure."""
 
     def __init__(self, substrate_type, **kwargs):
         self.type = substrate_type
@@ -28,16 +26,10 @@ class _Substrate:
             self.periodic = kwargs["periodic"]
             self.init_pos = kwargs["init_pos"]
             self.n_sv = kwargs["n_sv"]
-            self.perm_prob = kwargs["perm_prob"]
+            self.permeability = kwargs["permeability"]
             if not kwargs["quiet"]:
                 print("Dividing the mesh into subvoxels")
-            (
-                self.xs,
-                self.ys,
-                self.zs,
-                self.triangle_indices,
-                self.subvoxel_indices,
-            ) = _mesh_space_subdivision(
+            self.triangle_indices, self.subvoxel_offsets = _mesh_space_subdivision(
                 self.vertices, self.faces, self.voxel_size, self.n_sv
             )
             if not kwargs["quiet"]:
@@ -45,97 +37,84 @@ class _Substrate:
 
 
 def free():
-    """Return a substrate object for simulating free diffusion.
-
-    Returns
-    -------
-    substrate : disimpy.substrates._Substrate
-    """
-    substrate = _Substrate("free")
-    return substrate
-
-
-def sphere(radius):
-    """Return a substrate object for simulating diffusion in a sphere.
-
-    Parameters
-    ----------
-    radius : float
-        Radius of the sphere.
-
-    Returns
-    -------
-    substrate : disimpy.substrates._Substrate
-    """
-    if not isinstance(radius, float) or radius <= 0:
-        raise ValueError(f"Incorrect value ({radius}) for radius")
-    substrate = _Substrate("sphere", radius=radius)
-    return substrate
-
-
-def cylinder(radius, orientation):
-    """Return a substrate object for simulating diffusion in an infinite
-    cylinder.
-
-    Parameters
-    ----------
-    radius : float
-        Radius of the cylinder.
-    orientation : numpy.ndarray
-        Floating-point arrray with shape (3,) defining the orientation of the
-        cylinder.
+    """Return a substrate object for free diffusion.
 
     Returns
     -------
     substrate : disimpy.substrates._Substrate
         Substrate object.
     """
-    if not isinstance(radius, float) or radius <= 0:
-        raise ValueError(f"Incorrect value ({radius}) for radius")
-    if (
-        not isinstance(orientation, np.ndarray)
-        or orientation.shape != (3,)
-        or not np.issubdtype(orientation.dtype, np.floating)
-    ):
-        raise ValueError(f"Incorrect value ({orientation}) for orientation")
+    return _Substrate("free")
+
+
+def sphere(radius):
+    """Return a substrate object for diffusion in a sphere at the origin.
+
+    Parameters
+    ----------
+    radius : float
+        Radius of the sphere in m.
+
+    Returns
+    -------
+    substrate : disimpy.substrates._Substrate
+        Substrate object.
+    """
+    radius = utils._real("radius", radius)
+    if radius <= 0:
+        raise ValueError("`radius` must be positive.")
+    substrate = _Substrate("sphere", radius=radius)
+    return substrate
+
+
+def cylinder(radius, orientation):
+    """Return a substrate object for diffusion in an infinite cylinder whose
+    axis goes through the origin.
+
+    Parameters
+    ----------
+    radius : float
+        Radius of the cylinder in m.
+    orientation : numpy.ndarray
+        Direction of the cylinder axis with shape (3,).
+
+    Returns
+    -------
+    substrate : disimpy.substrates._Substrate
+        Substrate object.
+    """
+    radius = utils._real("radius", radius)
+    if radius <= 0:
+        raise ValueError("`radius` must be positive.")
+    orientation = utils._array("orientation", orientation, (3,))
+    if np.all(orientation == 0):
+        raise ValueError("`orientation` must not be zero.")
     orientation = orientation / np.linalg.norm(orientation)
     substrate = _Substrate("cylinder", radius=radius, orientation=orientation)
     return substrate
 
 
 def ellipsoid(semiaxes, R=np.eye(3)):
-    """Return a substrate object for simulating diffusion in an ellipsoid.
+    """Return a substrate object for diffusion in an ellipsoid at the origin.
 
     Parameters
     ----------
     semiaxes : numpy.ndarray
-        Floating-point array with shape (3,) containing the semiaxes of the
-        axis-aligned ellipsoid.
+        Semiaxes of the ellipsoid along the x-, y-, and z-axis of the
+        ellipsoid frame with shape (3,) in m.
     R : numpy.ndarray, optional
-        Floating-point array with shape (3, 3) containing the rotation matrix
-        that is applied to the axis-aligned ellipsoid before the simulation.
+        Rotation matrix from the ellipsoid frame to the lab frame with shape
+        (3, 3).
 
     Returns
     -------
     substrate : disimpy.substrates._Substrate
         Substrate object.
     """
-    if (
-        not isinstance(semiaxes, np.ndarray)
-        or semiaxes.shape != (3,)
-        or not np.issubdtype(semiaxes.dtype, np.floating)
-    ):
-        raise ValueError(f"Incorrect value ({semiaxes}) for semiaxes")
-    if (
-        not isinstance(R, np.ndarray)
-        or R.shape != (3, 3)
-        or not np.issubdtype(R.dtype, np.floating)
-    ):
-        raise ValueError(f"Incorrect value ({R}) for R")
-    elif not np.isclose(np.linalg.det(R), 1) or not np.all(
-        np.isclose(R.T, np.linalg.inv(R))
-    ):
-        raise ValueError(f"R ({R}) is not a valid rotation matrix")
+    semiaxes = utils._array("semiaxes", semiaxes, (3,))
+    if np.any(semiaxes <= 0):
+        raise ValueError("`semiaxes` must be positive.")
+    R = utils._rotation("R", R)
     substrate = _Substrate("ellipsoid", semiaxes=semiaxes, R=R)
     return substrate
 
@@ -146,104 +125,86 @@ def mesh(
     periodic,
     padding=np.zeros(3),
     init_pos="uniform",
-    n_sv=np.array([50, 50, 50]),
+    n_sv=None,
     quiet=False,
-    perm_prob=0,
+    permeability=0,
 ):
-    """Return a substrate object for simulating diffusion restricted by a
-    triangular mesh. The size of the simulated voxel is equal to the axis-
-    aligned bounding box of the triangles plus padding. The triangles are
-    shifted so that the lower corner of the simulated voxel is at the origin.
+    """Return a substrate object for diffusion restricted by a triangular mesh.
+    The voxel is the axis-aligned bounding box of the triangles plus
+    `padding`. The function moves the vertices so that the lower corner of the
+    voxel is at the origin.
 
     Parameters
     ----------
     vertices : numpy.ndarray
-        Floating-point array with shape (number of vertices, 3) containing the
-        vertices of the triangular mesh.
-    faces : numpy ndarray
-        Integer array with shape (number of triangles, 3) containing the vertex
-        indices of the points of the triangles.
-    periodic : bool, optional
-        If True, periodic boundary conditions are used, i.e., the random
-        walkers leaving the simulated voxel encounter infinitely repeating
-        copies of the simulated voxel. If False, the boundaries of the
-        simulated voxel are an impermeable surface.
-    padding : np.ndarray, optional
-        Floating-point array with shape (3,) defining how much empty space
-        there is between the axis-aligned bounding box of the triangles and the
-        boundaries of the simulated voxel on both sides along each axis.
+        Vertices with shape (n_vertices, 3) in m.
+    faces : numpy.ndarray
+        Vertex indices of the triangles with shape (n_triangles, 3).
+    periodic : bool
+        If True, the voxel repeats periodically. If False, the voxel
+        boundaries are impermeable surfaces.
+    padding : numpy.ndarray, optional
+        Space between the bounding box of the triangles and the voxel
+        boundaries on both sides along each axis with shape (3,) in m.
     init_pos : numpy.ndarray or str, optional
-        Floating-point array with shape (number of random walkers, 3) defining
-        the initial position of the random walkers within the simulated voxel
-        or one of the following strings: 'uniform', 'intra', or 'extra'. If
-        'uniform', the initial positions are sampled from a uniform
-        distribution over the simulated voxel. If 'intra', the initial
-        positions are sampled from a uniform distribution inside the surface
-        defined by the triangular mesh. If 'extra', the initial positions are
-        sampled from a uniform distribution over the simulated voxel excluding
-        the volume inside the surface defined by the triangular mesh. Note that
-        the triangles must define a closed surface if 'intra' or 'extra' is
-        used.
-    n_sv : np.ndarray, optional
-        Integer array with shape (3,) controlling the number of subvoxels into
-        which the simulated voxel is divided to accelerate the collision check
-        algorithm.
+        Initial positions of the walkers in the voxel with shape
+        (n_walkers, 3) in m, or 'uniform', 'intra', or 'extra'. The function
+        does not move the positions, so give them relative to the lower corner
+        of the voxel. 'uniform' samples the positions from a uniform
+        distribution in the voxel.
+        'intra' and 'extra' sample the positions from a uniform distribution
+        inside or outside the surface. A position is inside if a ray from it
+        along the x-axis crosses the surface an odd number of times. Thus, the
+        overlap of two closed surfaces is outside, and the space between two
+        nested closed surfaces is inside. 'intra' and 'extra' need a surface
+        in which each edge is shared by an even number of triangles. Only the
+        edges on the voxel faces normal to the y-axis or the z-axis can be
+        open. The check does not test if the openings on opposite faces of a
+        periodic voxel agree.
+    n_sv : numpy.ndarray, optional
+        Number of subvoxels along each axis with shape (3,). The subvoxels
+        make the collision check and the sampling of the initial positions
+        faster. By default, the side of a subvoxel is the square root of the
+        mean area of the triangles, and the voxel contains at most about 2**23
+        subvoxels.
     quiet : bool, optional
-        If True, updates on computation progress are not printed.
-    perm_prob : float, optional
-        Probability that a spin passes through a triangle.
+        If True, the function does not print its progress.
+    permeability : float, optional
+        Permeability of the triangles in m/s. A walker that hits a triangle
+        goes through it with the probability p = x / (1 + x), where
+        x = 2 * `permeability` * l / (3 * `diffusivity`), and
+        l = sqrt(6 * `diffusivity` * `dt`) is the step length. The relation
+        is accurate if p << 1. The simulation gives a warning if p > 0.05.
+        The voxel boundaries of a non-periodic mesh are impermeable.
 
     Returns
     -------
     substrate : disimpy.substrates._Substrate
         Substrate object.
     """
-    if (
-        not isinstance(vertices, np.ndarray)
-        or vertices.ndim != 2
-        or vertices.shape[1] != 3
-        or not np.issubdtype(vertices.dtype, np.floating)
-    ):
-        raise ValueError(f"Incorrect value ({vertices}) for vertices.")
-    if (
-        not isinstance(faces, np.ndarray)
-        or faces.ndim != 2
-        or faces.shape[1] != 3
-        or not np.issubdtype(faces.dtype, np.integer)
-    ):
-        raise ValueError(f"Incorrect value ({faces}) for faces.")
-    if not isinstance(periodic, bool):
-        raise ValueError(f"Incorrect value ({periodic}) for periodic")
-    if (
-        not isinstance(padding, np.ndarray)
-        or padding.shape != (3,)
-        or not np.issubdtype(padding.dtype, np.floating)
-    ):
-        raise ValueError(f"Incorrect value ({padding}) for padding")
-    if isinstance(init_pos, np.ndarray):
-        if (
-            init_pos.ndim != 2
-            or init_pos.shape[1] != 3
-            or not np.issubdtype(init_pos.dtype, np.floating)
-        ):
-            raise ValueError(f"Incorrect value ({init_pos}) for init_pos")
-    elif isinstance(init_pos, str):
-        if not (init_pos == "uniform" or init_pos == "intra" or init_pos == "extra"):
-            raise ValueError(f"Incorrect value ({init_pos}) for init_pos")
+    vertices = utils._array("vertices", vertices, ("n_vertices", 3))
+    faces = utils._array("faces", faces, ("n_triangles", 3), np.int64)
+    if len(faces) == 0:
+        raise ValueError("`faces` must contain at least one triangle.")
+    if np.any((faces < 0) | (faces >= len(vertices))):
+        raise ValueError("`faces` must contain indices of `vertices`.")
+    periodic = utils._bool("periodic", periodic)
+    padding = utils._array("padding", padding, (3,))
+    if np.any(padding < 0):
+        raise ValueError("`padding` must not be negative.")
+    if isinstance(init_pos, str):
+        if init_pos not in ("uniform", "intra", "extra"):
+            raise ValueError("`init_pos` must be 'uniform', 'intra', or 'extra'.")
     else:
-        raise ValueError(f"Incorrect value ({init_pos}) for init_pos")
-    if (
-        not isinstance(n_sv, np.ndarray)
-        or n_sv.shape != (3,)
-        or not np.issubdtype(n_sv.dtype, np.integer)
-    ):
-        raise ValueError(f"Incorrect value ({n_sv}) for n_sv")
-    if (
-        (perm_prob != 0 and not isinstance(perm_prob, float))
-        or perm_prob < 0
-        or perm_prob > 1
-    ):
-        raise ValueError(f"Incorrect value ({perm_prob}) for perm_prob.")
+        init_pos = utils._array("init_pos", init_pos, ("n_walkers", 3))
+    if n_sv is not None:
+        n_sv = utils._array("n_sv", n_sv, (3,), np.int64)
+        if np.any(n_sv < 1):
+            raise ValueError("`n_sv` must be positive.")
+    quiet = utils._bool("quiet", quiet)
+    permeability = utils._real("permeability", permeability)
+    if permeability < 0:
+        raise ValueError("`permeability` must not be negative.")
     if not quiet:
         print("Aligning the corner of the simulated voxel with the origin")
     shift = -np.min(vertices, axis=0) + padding
@@ -251,6 +212,13 @@ def mesh(
     if not quiet:
         print(f"Moved the vertices by {shift}")
     voxel_size = np.max(vertices, axis=0) + padding
+    if np.any(voxel_size <= 0):
+        raise ValueError("The voxel must have a positive size along each axis.")
+    if n_sv is None:
+        edges = vertices[faces[:, 1:]] - vertices[faces[:, :1]]
+        area = np.linalg.norm(np.cross(edges[:, 0], edges[:, 1]), axis=1).sum() / 2
+        side = max(np.sqrt(area / len(faces)), np.cbrt(np.prod(voxel_size) / 2**23))
+        n_sv = np.maximum(1, np.ceil(voxel_size / side)).astype(np.int64)
     if not periodic:  # Add the voxel boundaries to the triangles
         voxel_vertices, voxel_faces = _aabb_to_mesh(np.zeros(3), voxel_size)
         faces = np.vstack((faces, voxel_faces + len(vertices)))
@@ -264,281 +232,100 @@ def mesh(
         periodic=periodic,
         init_pos=init_pos,
         quiet=quiet,
-        perm_prob=perm_prob,
+        permeability=permeability,
     )
     return substrate
 
 
-@numba.jit(nopython=True)
-def _cross_product(a, b):
-    """Compiled function for calculating the cross product between two 1D
-    arrays of length 3."""
-    c = np.zeros(3)
-    c[0] = a[1] * b[2] - a[2] * b[1]
-    c[1] = a[2] * b[0] - a[0] * b[2]
-    c[2] = a[0] * b[1] - a[1] * b[0]
-    return c
+def _triangle_box_overlap(triangles, boxes):
+    """Return a mask of the triangles that overlap the boxes (Akenine-Möller)."""
 
+    # Move the boxes and the triangles so that the centres of the boxes are at
+    # the origin
+    c = (boxes[:, 0] + boxes[:, 1]) / 2
+    h = np.abs(boxes[:, 1] - boxes[:, 0]) / 2
+    v = triangles - c[:, np.newaxis]
 
-@numba.jit(nopython=True)
-def _dot_product(a, b):
-    """Compiled function for calculating the dot product between two 1D arrays
-    of length 3."""
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+    # Test the bounding boxes of the triangles against the boxes
+    separated = np.any(v.min(axis=1) > h, axis=1) | np.any(v.max(axis=1) < -h, axis=1)
 
-
-@numba.jit(nopython=True)
-def _triangle_box_overlap(triangle, box):
-    """Check if a triangle overlaps with a box.
-
-    Parameters
-    ----------
-    triangle : numpy.ndarray
-        Array with shape (3, 3) where the first dimension corresponds to the
-        points of the triangle.
-    box : numpy.ndarray
-        Array with shape (2, 3) so that box[0, :] and box[1, :] are the corners
-        closest to and furthest from the origin.
-
-    Returns
-    -------
-    bool
-
-    Notes
-    -----
-    This function is based on an algorithm by Tomas Akenine-Möller presented
-    in the manuscript "More Fast 3D Triangle-Box Overlap Testing".
-    """
-
-    # Move the box and triangle so that the box's centre is at the origin
-    c = np.array([np.mean(box[:, i]) for i in range(3)])
-    h = np.abs(box[1] - box[0]) / 2
-    v = triangle - c
-    e = np.eye(3)
-
-    # Test the triangle AABB against the box
-    box_aabb = np.array(
-        [[np.min(v[:, i]) for i in range(3)], [np.max(v[:, i]) for i in range(3)]]
-    )
-    if np.all(box_aabb[0] > h) or np.all(box_aabb[1] < -h):
-        return False
-
-    # Test the plane in which the triangle is against the box
-    f = np.array(
+    # Test the planes of the triangles against the boxes
+    f = v[:, [1, 2, 0]] - v
+    normal = np.cross(f[:, 0], f[:, 1])
+    signs = np.array(
         [
-            [v[1, 0] - v[0, 0], v[1, 1] - v[0, 1], v[1, 2] - v[0, 2]],
-            [v[2, 0] - v[1, 0], v[2, 1] - v[1, 1], v[2, 2] - v[1, 2]],
-            [v[0, 0] - v[2, 0], v[0, 1] - v[2, 1], v[0, 2] - v[2, 2]],
+            [1, 1, 1],
+            [-1, -1, -1],
+            [-1, 1, 1],
+            [1, -1, -1],
+            [1, -1, 1],
+            [-1, 1, -1],
+            [1, 1, -1],
+            [-1, -1, 1],
         ]
     )
-    normal = _cross_product(f[0], f[1])
-    corners = np.array(
-        [
-            [h[0], h[1], h[2]],
-            [-h[0], -h[1], -h[2]],
-            [-h[0], h[1], h[2]],
-            [h[0], -h[1], -h[2]],
-            [h[0], -h[1], h[2]],
-            [-h[0], h[1], -h[2]],
-            [h[0], h[1], -h[2]],
-            [-h[0], -h[1], h[2]],
-        ]
+    dp = np.sum(
+        normal[:, np.newaxis] * (v[:, np.newaxis, 0] - signs * h[:, np.newaxis]),
+        axis=2,
     )
-    in_plane = False
-    behind = np.zeros(8, dtype=numba.boolean)
-    for i, point in enumerate(corners):
-        dp = _dot_product(normal, v[0] - point)
-        if dp == 0:
-            in_plane = True
-        else:
-            behind[i] = _dot_product(normal, v[0] - point) > 0
-    if not in_plane and (np.all(behind) or np.all(~behind)):
-        return False
+    behind = dp > 0
+    separated |= np.all(dp != 0, axis=1) & (
+        np.all(behind, axis=1) | ~np.any(behind, axis=1)
+    )
 
-    # Test the triangle against the box
-    p = np.zeros(3)
+    # Test the cross products of the box edges and the triangle edges
     for i in range(3):
         for j in range(3):
-            a = _cross_product(e[i], f[j])
-            r = _dot_product(h, np.abs(a))
-            for k in range(3):
-                p[k] = _dot_product(a, v[k])
-            if np.min(p) > r or np.max(p) < -r:
-                return False
-    return True
-
-
-@numba.jit(nopython=True)
-def _interval_sv_overlap(xs, x1, x2):
-    """Return the indices of subvoxels that overlap with interval [x1, x2].
-
-    Parameters
-    ----------
-    xs : numpy.ndarray
-        Array of subvoxel boundaries.
-    x1 : float
-        Start/end point of the interval.
-    x2 : float
-        End/start point of the interval.
-
-    Returns
-    -------
-    ll : float
-        Lowest subvoxel index of the overlapping subvoxels.
-    ul : float
-        Highest subvoxel index of the overlapping subvoxels.
-    """
-    xmin = min(x1, x2)
-    xmax = max(x1, x2)
-    if xmin <= xs[0]:
-        ll = 0
-    elif xmin >= xs[-1]:
-        ll = len(xs) - 1
-    else:
-        ll = 0
-        for i, x in enumerate(xs):
-            if x > xmin:
-                ll = i - 1
-                break
-    if xmax >= xs[-1]:
-        ul = len(xs) - 1
-    elif xmax <= xs[0]:
-        ul = 0
-    else:
-        ul = len(xs) - 1
-        for i, x in enumerate(xs):
-            if not x < xmax:
-                ul = i
-                break
-    if ll != ul:
-        return ll, ul
-    else:
-        if ll != len(xs) - 1:
-            return ll, ul + 1
-        else:
-            return ll - 1, ul
-
-
-@numba.jit(nopython=True)
-def _triangle_aabb(triangle):
-    """Calculate the axis-aligned bounding box of a triangle and return its
-    closest and furthest points to the origin.
-
-    Parameters
-    ----------
-    triangle : numpy.ndarray
-        Array with shape (3, 3) where the first dimension corresponds to the
-        points of the triangle.
-
-    Returns
-    -------
-    numpy.ndarray
-    """
-    aabb = np.zeros((2, 3))
-    for i in range(3):
-        aabb[0, i] = np.min(triangle[:, i])
-        aabb[1, i] = np.max(triangle[:, i])
-    return aabb
-
-
-@numba.jit(nopython=True)
-def _box_subvoxel_overlap(box, xs, ys, zs):
-    """Find the subvoxels which with a box overlaps and return the lowest and
-    highest index of the subvoxels along each axis.
-
-    Parameters
-    ----------
-    box : numpy.ndarray
-        Array with shape (2, 3) so that box[0, :] and box[1, :] are the corners
-        closest to and furthest from the origin.
-    xs, ys, zs : numpy.ndarray
-        Subvoxel boundaries along each axis.
-
-    Returns
-    -------
-    numpy.ndarray
-    """
-    subvoxels = np.zeros((3, 2), dtype=np.int32)
-    for i, a in enumerate([xs, ys, zs]):
-        subvoxels[i] = _interval_sv_overlap(a, box[0, i], box[1, i])
-    return subvoxels
+            a = np.cross(np.eye(3)[i], f[:, j])
+            r = np.sum(h * np.abs(a), axis=1)
+            p = np.sum(a[:, np.newaxis] * v, axis=2)
+            separated |= (p.min(axis=1) > r) | (p.max(axis=1) < -r)
+    return ~separated
 
 
 def _mesh_space_subdivision(vertices, faces, voxel_size, n_sv):
-    """Divide the voxel into subvoxels and return arrays for finding the
-    triangles in given a subvoxel.
+    """Return the triangles of each subvoxel and their offsets in that array."""
+    sv_size = voxel_size / n_sv
+    sv_triangles = []
+    sv_indices = []
+    for start in range(0, len(faces), 2**16):
+        triangles = vertices[faces[start : start + 2**16]]
 
-    Parameters
-    ----------
-    vertices : numpy.ndarray
-        Floating-point array with shape (number of vertices, 3) containing the
-        vertices of the triangular mesh.
-    faces : numpy ndarray
-        Integer array with shape (number of triangles, 3) containing the vertex
-        indices of the points of the triangles.
-    voxel_size : numpy.ndarray
-        Floating-point array with shape (3,).
-    n_sv : numpy.ndarray
-        Integer array of size (3,) defining the number of subvoxels along each
-        axis.
+        # Find the subvoxels that the bounding box of each triangle overlaps. The
+        # tolerance includes the neighbouring subvoxels of a triangle on a face,
+        # because the kernels can round a position on it into either subvoxel.
+        lls = np.floor(triangles.min(axis=1) / sv_size - 1e-6).astype(np.int64)
+        uls = np.floor(triangles.max(axis=1) / sv_size + 1e-6).astype(np.int64)
+        lls = np.clip(lls, 0, n_sv - 1)
+        uls = np.clip(uls + 1, 1, n_sv)
 
-    Returns
-    -------
-    xs : numpy.ndarray
-        Floating-point array with shape (n_sv[0],) containing the subvoxel
-        boundaries along the x-axis.
-    ys : numpy.ndarray
-        Floating-point array with shape (n_sv[1],) containing the subvoxel
-        boundaries along the y-axis.
-    zs : numpy.ndarray
-        Floating-point array with shape (n_sv[2],) containing the subvoxel
-        boundaries along the z-axis.
-    triangle_indices : numpy.ndarray
-        One-dimensional integer array containing the triangle indices for all
-        subvoxels.
-    subvoxel_indices : numpy.ndarray
-        Two-dimensional integer array that enables the triangles of a given
-        subvoxel to be located in triangle_indices. The triangles in subvoxel i
-        are the elements from subvoxel_indices[i, 0] to subvoxel_indices[i, 1].
-    """
+        # Test each triangle against each subvoxel in its bounding box
+        n = uls - lls
+        counts = np.prod(n, axis=1)
+        triangle = np.repeat(np.arange(len(triangles)), counts)
+        k = np.arange(np.sum(counts)) - np.repeat(np.cumsum(counts) - counts, counts)
+        n = n[triangle]
+        sv = lls[triangle] + np.stack(
+            (k // (n[:, 1] * n[:, 2]), k // n[:, 2] % n[:, 1], k % n[:, 2]), axis=1
+        )
+        # Enlarge the boxes so that rounding errors do not separate a triangle
+        # that touches a face
+        boxes = np.stack((sv - 1e-6, sv + 1 + 1e-6), axis=1) * sv_size
+        overlap = _triangle_box_overlap(triangles[triangle], boxes)
+        sv_triangles.append(start + triangle[overlap])
+        sv_indices.append(np.ravel_multi_index(sv[overlap].T, n_sv))
 
-    # Define the subvoxel boundaries
-    xs = np.linspace(0, voxel_size[0], n_sv[0] + 1)
-    ys = np.linspace(0, voxel_size[1], n_sv[1] + 1)
-    zs = np.linspace(0, voxel_size[2], n_sv[2] + 1)
-    relevant_triangles = [[] for _ in range(np.prod(n_sv))]
-
-    # Loop over the triangles
-    for i, idx in enumerate(faces):
-        triangle = vertices[idx]
-        subvoxels = _box_subvoxel_overlap(_triangle_aabb(triangle), xs, ys, zs)
-        for x in range(subvoxels[0, 0], subvoxels[0, 1]):
-            for y in range(subvoxels[1, 0], subvoxels[1, 1]):
-                for z in range(subvoxels[2, 0], subvoxels[2, 1]):
-                    box = np.array(
-                        [[xs[x], ys[y], zs[z]], [xs[x + 1], ys[y + 1], zs[z + 1]]]
-                    )
-                    if _triangle_box_overlap(triangle, box):
-                        subvoxel = x * n_sv[1] * n_sv[2] + y * n_sv[2] + z
-                        relevant_triangles[subvoxel].append(i)
-
-    # Make the final arrays
-    triangle_indices = []
-    subvoxel_indices = np.zeros((len(relevant_triangles), 2))
-    counter = 0
-    for i, l in enumerate(relevant_triangles):
-        triangle_indices += l
-        subvoxel_indices[i, 0] = counter
-        subvoxel_indices[i, 1] = counter + len(l)
-        counter += len(l)
-    triangle_indices = np.array(triangle_indices).astype(int)
-    subvoxel_indices = subvoxel_indices.astype(int)
-    return xs, ys, zs, triangle_indices, subvoxel_indices
+    # Sort the triangles by subvoxel
+    sv_triangles = np.concatenate(sv_triangles)
+    sv_indices = np.concatenate(sv_indices)
+    triangle_indices = sv_triangles[np.argsort(sv_indices, kind="stable")]
+    counts = np.bincount(sv_indices, minlength=np.prod(n_sv))
+    subvoxel_offsets = np.concatenate(([0], np.cumsum(counts)))
+    return triangle_indices.astype(np.int64), subvoxel_offsets.astype(np.int64)
 
 
 def _aabb_to_mesh(a, b):
-    """Return a triangular mesh that corresponds to an axis-aligned bounding
-    box defined by points a and b."""
+    """Return the vertices and faces of the box from `a` to `b`."""
     vertices = np.array(
         [
             [a[0], a[1], a[2]],

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "disimpy"
-version = "0.4.0.dev0"
+version = "0.4.0rc1"
 description = "Massively parallel diffusion MR simulator"
 readme = "README.rst"
 license = "MIT"

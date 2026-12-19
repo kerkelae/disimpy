@@ -148,8 +148,10 @@ def mesh(
         boundaries on both sides along each axis with shape (3,) in m.
     init_pos : numpy.ndarray or str, optional
         Initial positions of the walkers in the voxel with shape
-        (n_walkers, 3) in m, or 'uniform', 'intra', or 'extra'. 'uniform'
-        samples the positions from a uniform distribution in the voxel.
+        (n_walkers, 3) in m, or 'uniform', 'intra', or 'extra'. The function
+        does not move the positions, so give them relative to the lower corner
+        of the voxel. 'uniform' samples the positions from a uniform
+        distribution in the voxel.
         'intra' and 'extra' sample the positions from a uniform distribution
         inside or outside the surface. A position is inside if a ray from it
         along the x-axis crosses the surface an odd number of times. Thus, the

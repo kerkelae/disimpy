@@ -16,12 +16,14 @@ Installation
   you need only an NVIDIA driver. Install with the extra that agrees with the
   CUDA version of your driver: :code:`pip install "disimpy[cu13]"` or
   :code:`pip install "disimpy[cu12]"`.
+- :code:`import disimpy` needs the :code:`cu12` or :code:`cu13` extra. Before,
+  the import worked without CUDA.
 - Disimpy needs a GPU with compute capability 7.0 or higher (7.5 or higher
   with :code:`cu13`). Version 0.3 also supported older GPUs.
   See :doc:`installation`.
 - Numba-CUDA-MLIR must be version 0.6.1 or newer and older than 0.7.
-- Disimpy needs Python 3.11 or newer and NumPy 2. Numba is not a dependency
-  any more. Matplotlib is in the optional :code:`plot` extra.
+- Disimpy needs Python 3.11 or newer and NumPy 2. Numba, SciPy, and pytest are
+  not dependencies any more. Matplotlib is in the optional :code:`plot` extra.
 - Disimpy supports Linux and Windows.
 
 Changes to the API
@@ -37,9 +39,9 @@ Changes to the API
 - ``simulation``: the warning for walkers that exceed ``max_iter`` is a
   ``RuntimeWarning`` with the number of walkers. Before, it was a
   ``UserWarning`` with the indices of the walkers.
-- ``simulation``: ``seed`` must be from 0 to 2**32 - 1, and ``cuda_bs`` must
-  be from 1 to 1024. For a non-periodic mesh, the initial positions must be
-  in the voxel.
+- ``simulation``: ``seed`` must be from 0 to 2**32 - 1, ``cuda_bs`` must be
+  from 1 to 1024, and ``epsilon`` must be positive. For a non-periodic mesh,
+  the initial positions must be in the voxel.
 - ``substrates.mesh``: the default of ``n_sv`` is None, which sets the side
   of a subvoxel to the square root of the mean area of the triangles. Before,
   the default was 50 subvoxels along each axis.
@@ -51,6 +53,14 @@ Changes to the API
   probability is more than 0.05. Before, ``perm_prob`` was the crossing
   probability, and the permeability increased in proportion to
   1 / sqrt(``dt``).
+- ``substrates.mesh``: the substrate object does not have the attributes
+  ``perm_prob``, ``xs``, ``ys``, ``zs``, and ``subvoxel_indices``.
+- ``gradients.pgse``: the gradient at the first and the last time point is not
+  zero. Before, it was zero.
+- ``utils.vec2vec_rotmat`` raises ``ValueError`` for a zero vector. Before, it
+  returned NaN.
+- ``utils.show_mesh`` uses ``numpy.random.default_rng``. Thus, the colours of
+  the triangles are different.
 - Mesh sampling with ``init_pos='intra'`` or ``'extra'`` raises
   ``ValueError`` if the surface has an open edge that is not on a voxel face
   normal to the y-axis or the z-axis, or if the sampled space is empty.
@@ -65,7 +75,11 @@ Changes to the API
 - ``add_noise_to_data`` uses ``numpy.random.default_rng``. Thus, the noise for
   a given seed is different, and the function does not change the global
   NumPy random state. ``simulation`` does not set the global NumPy seed.
+- ``add_noise_to_data`` raises ``TypeError`` for complex data. Before, it
+  accepted complex data.
 - Wrong inputs raise ``TypeError`` or ``ValueError`` with a clear message.
+  Before, a wrong type raised ``ValueError``, and some errors were of the type
+  ``Exception``.
 - Importing Disimpy does not change the warning filters.
 
 Corrections

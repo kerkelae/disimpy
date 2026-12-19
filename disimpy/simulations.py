@@ -259,9 +259,7 @@ def _fill_ellipsoid(n_walkers, semiaxes, R, seed, cuda_bs=128):
 
 @cuda.jit(device=True)
 def _cuda_crossings(point, sv, x, mesh):
-    """Return the number of membrane triangles that the ray from `point` along
-    +x crosses in subvoxel `sv` with index `x` along x, or -1 if the subvoxel
-    contains no membrane triangles."""
+    """Count the +x ray crossings in `sv`, or -1 if `sv` has no membrane triangles."""
     vertices, faces, triangle_indices, subvoxel_offsets, n_sv, sv_size, n_membrane = (
         mesh
     )
@@ -287,8 +285,7 @@ def _cuda_crossings(point, sv, x, mesh):
 
 @cuda.jit()
 def _cuda_classify_subvoxels(classes, seed, mesh):
-    """Set the subvoxels with membrane triangles to -1, and the other subvoxels
-    to 1 inside the surface and to 0 outside it."""
+    """Set subvoxels with membrane triangles to -1, others to 1 inside and 0 outside."""
     n_sv, sv_size = mesh[4], mesh[5]
     column = cuda.grid(1)
     if column >= n_sv[1] * n_sv[2]:
@@ -318,8 +315,7 @@ _MAX_FILL_ATTEMPTS = 10**5
 
 @cuda.jit()
 def _cuda_fill_mesh(positions, candidates, intra, seed, mesh):
-    """Sample positions inside or outside the surface from the candidate
-    subvoxels."""
+    """Sample positions inside or outside the surface in the candidate subvoxels."""
     n_sv, sv_size = mesh[4], mesh[5]
     walker = cuda.grid(1)
     if walker >= positions.shape[0]:
@@ -417,8 +413,7 @@ _N_BUFFER = 16
 
 @cuda.jit(device=True)
 def _cuda_update_phases(phases, gradient, active, buffer, walker, t0, t1):
-    """Add the phases at time points `t0` to `t1 - 1`. `gradient` contains the
-    weights of the trapezoidal rule and the factor gamma * dt."""
+    """Add the phases at time points `t0` to `t1 - 1` with the scaled `gradient`."""
     for m in range(gradient.shape[0]):
         phase = phases[m, walker] if t0 > 0 else 0.0
         for t in range(t0, t1):
@@ -697,7 +692,7 @@ def add_noise_to_data(data, sigma, seed=None):
 
     Returns
     -------
-    noisy_data : numpy.ndarray
+    noisy_data : numpy.ndarray or float
         Data with noise, with the shape of `data`.
     """
     data = utils._array("data", data, (None,) * np.ndim(data))
@@ -733,7 +728,7 @@ def simulation(
     epsilon=1e-13,
 ):
     """Simulate a diffusion-weighted MR experiment. For a tutorial, see
-    https://disimpy.readthedocs.io/en/latest/tutorial.html.
+    https://disimpy.readthedocs.io/en/stable/tutorial.html.
 
     The walkers start at time point 0 and take one step between two time
     points. The phase is the trapezoidal sum over the time points.
@@ -792,7 +787,7 @@ def simulation(
     if not cuda.is_available():
         raise RuntimeError(
             "No CUDA GPU was found. See "
-            "https://disimpy.readthedocs.io/en/latest/installation.html."
+            "https://disimpy.readthedocs.io/en/stable/installation.html."
         )
 
     n_walkers = utils._integer("n_walkers", n_walkers)

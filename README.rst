@@ -15,12 +15,12 @@ Requirements and installation
 Disimpy needs an NVIDIA GPU. Install it with :code:`pip install
 "disimpy[cu13]"` or :code:`pip install "disimpy[cu12]"`. For details, see the
 `installation instructions
-<https://disimpy.readthedocs.io/en/latest/installation.html>`_.
+<https://disimpy.readthedocs.io/en/stable/installation.html>`_.
     
 Usage example
 #############
 
-Read the `tutorial <https://disimpy.readthedocs.io/en/latest/tutorial.html>`_
+Read the `tutorial <https://disimpy.readthedocs.io/en/stable/tutorial.html>`_
 to learn how to use Disimpy.
 
 Validation
@@ -32,7 +32,7 @@ analytical solutions and to results from other simulators (e.g., `Camino
 <http://mig.cs.ucl.ac.uk/index.php?n=Tutorial.MISST>`_), and by automated
 testing (:code:`tests/`). Examples of simulations used for validation
 are provided `here
-<https://disimpy.readthedocs.io/en/latest/validation.html>`_. However, Disimpy
+<https://disimpy.readthedocs.io/en/stable/validation.html>`_. However, Disimpy
 is research software and some bugs undoubtedly remain. If you find any of them
 or encounter unexpected behaviour, please open an `issue on GitHub
 <https://github.com/kerkelae/disimpy/issues>`_.
@@ -42,7 +42,7 @@ Contribute
 
 If you want to contribute to the development of Disimpy, start by reading the
 `contributing guidelines
-<https://disimpy.readthedocs.io/en/latest/contributing.html>`_.
+<https://disimpy.readthedocs.io/en/stable/contributing.html>`_.
 
 Support
 #######
@@ -63,7 +63,7 @@ Sponsors
 
 |
 
-.. image:: https://disimpy.readthedocs.io/en/latest/_static/nihr_gosh_brc_logo.png
+.. image:: https://disimpy.readthedocs.io/en/stable/_static/nihr_gosh_brc_logo.png
    :width: 418
    :alt: National Institute of Health Research Great Ormond Street Biomedical Research Centre
    :align: center
@@ -71,7 +71,7 @@ Sponsors
 
 |
 
-.. image:: https://disimpy.readthedocs.io/en/latest/_static/gsoc_logo.png
+.. image:: https://disimpy.readthedocs.io/en/stable/_static/gsoc_logo.png
    :width: 200
    :alt: Google Summer of Code
    :align: center
@@ -79,7 +79,7 @@ Sponsors
 
 |
 
-.. image:: https://disimpy.readthedocs.io/en/latest/_static/rh_logo.png
+.. image:: https://disimpy.readthedocs.io/en/stable/_static/rh_logo.png
    :width: 300
    :alt: ResearchHub
    :align: center

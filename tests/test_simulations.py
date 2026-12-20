@@ -473,6 +473,21 @@ def test__fill_mesh():
                 npt.assert_almost_equal(np.mean(points, axis=0), np.zeros(3))
 
 
+def test_mesh_reuse():
+    import pickle
+
+    with np.load(DATA / "sphere_mesh.npz") as sphere:
+        substrate = substrates.mesh(
+            sphere["vertices"], sphere["faces"], False, init_pos="intra", quiet=True
+        )
+    positions = simulations._fill_mesh(1000, substrate, True, SEED)
+    restored = pickle.loads(pickle.dumps(substrate))
+    npt.assert_equal(restored._surface_checked, True)
+    npt.assert_array_equal(
+        simulations._fill_mesh(1000, restored, True, SEED), positions
+    )
+
+
 def test__fill_mesh_surface():
     sphere = np.load(DATA / "sphere_mesh.npz")
     cylinders = np.load(DATA / "cylinder_mesh_open.npz")

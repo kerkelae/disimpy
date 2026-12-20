@@ -31,6 +31,35 @@ disimpy.substrates
 .. autofunction:: disimpy.substrates.mesh
 .. autofunction:: disimpy.substrates.sphere
 
+Reusing a large mesh
+====================
+
+Build the substrate once and pass it to each simulation. The substrate
+stores the subdivision and, after the first successful surface check for
+``'intra'`` or ``'extra'``, the result of that check. Build a new substrate if
+the geometry, padding, periodicity or subdivision changes. Do not edit the
+geometry arrays in place.
+
+To reuse the substrate in another session with the same Disimpy version,
+save it after initialisation. Only load pickle files you trust.
+
+.. code-block:: python
+
+    import pickle
+
+    with open("substrate.pkl", "wb") as file:
+        pickle.dump(substrate, file, protocol=5)
+
+    with open("substrate.pkl", "rb") as file:
+        substrate = pickle.load(file)
+
+Start with ``n_sv=None``. For a custom grid, choose counts proportional to
+the voxel dimensions to keep the subvoxels roughly cubic. Compare the
+default with a coarser and a finer grid at the same time step and walker
+count. Finer grids can reduce the number of triangles per subvoxel but
+increase the number of subvoxels a step crosses. Doubling all three
+counts multiplies the number of subvoxels by eight.
+
 disimpy.utils
 #############
 

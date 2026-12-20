@@ -7,9 +7,9 @@ Usage:
 
 Each scenario records the signal, its standard error over the walkers, the
 analytical reference signal if one exists, the substrate preparation time,
-the simulation time, and the peak GPU memory of this process. The simulation
-time excludes the compilation, because a smaller warm-up run of the same
-substrate is done first. The comparison uses only the scenarios that have the
+and the simulation times for summed and individual signals. The peak GPU
+memory and the time per walker step refer to the individual signals. Warm-up
+runs exclude kernel compilation. The comparison uses only scenarios with the
 same numbers of walkers and time points and the same b-values, and it needs
 results from the same GPU.
 """
@@ -250,22 +250,26 @@ def run(name, scenario, n_walkers):
     start = time.perf_counter()
     substrate = scenario["substrate"]()
     t_prepare = time.perf_counter() - start
-    simulations.simulation(
-        1000, DIFFUSIVITY, gradient[:, :100], dt, substrate, seed=SEED, quiet=True
+    simulate = partial(
+        simulations.simulation,
+        diffusivity=DIFFUSIVITY,
+        dt=dt,
+        substrate=substrate,
+        seed=SEED,
+        quiet=True,
     )
+    for all_signals in (False, True):
+        simulate(1000, gradient=gradient[:, :100], all_signals=all_signals)
     with PeakMemory() as memory:
         start = time.perf_counter()
-        walker_signals = simulations.simulation(
-            n_walkers,
-            DIFFUSIVITY,
-            gradient,
-            dt,
-            substrate,
-            seed=SEED,
-            all_signals=True,
-            quiet=True,
-        )
+        walker_signals = simulate(n_walkers, gradient=gradient, all_signals=True)
         t_simulate = time.perf_counter() - start
+    start = time.perf_counter()
+    summed = simulate(n_walkers, gradient=gradient)
+    t_sum = time.perf_counter() - start
+    np.testing.assert_allclose(
+        summed, np.nansum(walker_signals, axis=1), rtol=1e-12, atol=1e-14 * n_walkers
+    )
     n_finite = np.sum(np.all(np.isfinite(walker_signals), axis=0))
     signals = np.nanmean(walker_signals, axis=1)
     standard_errors = np.nanstd(walker_signals, axis=1) / np.sqrt(n_finite)
@@ -276,17 +280,21 @@ def run(name, scenario, n_walkers):
         n_triangles=len(substrate.faces) if substrate.type == "mesh" else 0,
         t_prepare=t_prepare,
         t_simulate=t_simulate,
+        t_sum=t_sum,
         peak_memory_mib=memory.peak,
         bvals=bvals.tolist(),
         signals=signals.tolist(),
         standard_errors=standard_errors.tolist(),
     )
+    if substrate.type == "mesh":
+        result["n_sv"] = substrate.n_sv.tolist()
     if scenario["reference"] is not None:
         reference = scenario["reference"](bvals)
         result["reference"] = reference.tolist()
         result["max_abs_error"] = float(np.max(np.abs(signals - reference)))
     print(
-        f"{name}: prepare {t_prepare:.2f} s, simulate {t_simulate:.2f} s "
+        f"{name}: prepare {t_prepare:.4f} s, sum {t_sum:.4f} s, "
+        f"individual {t_simulate:.4f} s, {n_finite}/{n_walkers} finite walkers "
         f"({step_time(result):.2f} ns per walker step), {memory.peak} MiB, "
         f"max error {result.get('max_abs_error', np.nan):.4f}",
         flush=True,
@@ -364,10 +372,14 @@ def compare(new_path, old_path):
         )
         print(
             f"{name}: max |z| {np.max(z):.2f}, "
-            f"speed-up {b['t_simulate'] / a['t_simulate']:.1f}, "
+            f"finite walkers {a['n_finite']} (was {b['n_finite']}), "
+            f"prepare {a['t_prepare']:.4f} s (was {b['t_prepare']:.4f} s), "
+            f"individual speed-up {b['t_simulate'] / a['t_simulate']:.2f}, "
             f"{step_time(a):.2f} ns per walker step (was {step_time(b):.2f} ns), "
             f"memory {a['peak_memory_mib']} MiB (was {b['peak_memory_mib']} MiB)"
         )
+        if "t_sum" in a and "t_sum" in b:
+            print(f"{name}: summed speed-up {b['t_sum'] / a['t_sum']:.2f}")
 
 
 if __name__ == "__main__":
@@ -385,6 +397,8 @@ if __name__ == "__main__":
     if args.scenarios:
         selected = {name: selected[name] for name in args.scenarios}
     results = dict(environment=environment(), scenarios={})
+    if any(name.startswith("mesh_") for name in selected):
+        sphere_lattice(1, n_subdivisions=1)  # Include the scan across GPU blocks
     for name, scenario in selected.items():
         results["scenarios"][name] = run(name, scenario, args.n_walkers)
         with open(args.output, "w") as f:

@@ -53,7 +53,16 @@ save it after initialisation. Only load pickle files you trust.
     with open("substrate.pkl", "rb") as file:
         substrate = pickle.load(file)
 
-Start with ``n_sv=None``. For a custom grid, choose counts proportional to
+With ``n_sv=None``, Disimpy chooses the grid when you call
+``substrates.mesh``. It starts with a subvoxel side equal to the square root
+of the mean triangle area. It limits the number of subvoxels according to
+the number of triangles and the free GPU memory. The grid leaves space for
+the simulation, but the number of walkers and measurements is unknown at
+this stage. Each walker needs 8 bytes per measurement for the phases.
+
+The grid affects the initial positions sampled inside or outside the mesh.
+To repeat a seeded simulation on another GPU, pass the original
+``substrate.n_sv`` to ``substrates.mesh``. For a custom grid, choose counts proportional to
 the voxel dimensions to keep the subvoxels roughly cubic. Compare the
 default with a coarser and a finer grid at the same time step and walker
 count. Finer grids can reduce the number of triangles per subvoxel but

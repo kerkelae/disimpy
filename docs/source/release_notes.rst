@@ -34,8 +34,8 @@ Performance
 ***********
 
 On an NVIDIA RTX 5070 Laptop GPU, preparation of the neuron mesh took
-19.8 ms (377 ms in 0.4.0). Preparation of the lattice with 81,920 triangles
-took 18.5 ms (1,182 ms in 0.4.0). These are the medians of three runs after
+20.9 ms (377 ms in 0.4.0). Preparation of the lattice with 81,920 triangles
+took 18.1 ms (1,182 ms in 0.4.0). These are the medians of three runs after
 kernel compilation. The first mesh also incurs the cost of compilation.
 The grids, triangles in each subvoxel and subvoxel offsets matched exactly.
 The mean signals matched 0.4.0 in all 13 benchmark scenarios.

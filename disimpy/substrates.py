@@ -20,6 +20,8 @@ class _Substrate:
             self.semiaxes = kwargs["semiaxes"]
             self.R = kwargs["R"]
         elif self.type == "mesh":
+            self._surface_checked = False
+            self.n_membrane = kwargs["n_membrane"]
             self.vertices = kwargs["vertices"]
             self.faces = kwargs["faces"]
             self.voxel_size = kwargs["voxel_size"]
@@ -208,17 +210,21 @@ def mesh(
     if not quiet:
         print("Aligning the corner of the simulated voxel with the origin")
     shift = -np.min(vertices, axis=0) + padding
-    vertices = vertices + shift
+    vertices += shift
     if not quiet:
         print(f"Moved the vertices by {shift}")
     voxel_size = np.max(vertices, axis=0) + padding
     if np.any(voxel_size <= 0):
         raise ValueError("The voxel must have a positive size along each axis.")
     if n_sv is None:
-        edges = vertices[faces[:, 1:]] - vertices[faces[:, :1]]
-        area = np.linalg.norm(np.cross(edges[:, 0], edges[:, 1]), axis=1).sum() / 2
+        area = 0.0
+        for start in range(0, len(faces), 2**16):
+            triangles = vertices[faces[start : start + 2**16]]
+            edges = triangles[:, 1:] - triangles[:, :1]
+            area += np.linalg.norm(np.cross(edges[:, 0], edges[:, 1]), axis=1).sum() / 2
         side = max(np.sqrt(area / len(faces)), np.cbrt(np.prod(voxel_size) / 2**23))
         n_sv = np.maximum(1, np.ceil(voxel_size / side)).astype(np.int64)
+    n_membrane = len(faces)
     if not periodic:  # Add the voxel boundaries to the triangles
         voxel_vertices, voxel_faces = _aabb_to_mesh(np.zeros(3), voxel_size)
         faces = np.vstack((faces, voxel_faces + len(vertices)))
@@ -227,6 +233,7 @@ def mesh(
         "mesh",
         vertices=vertices,
         faces=faces,
+        n_membrane=n_membrane,
         voxel_size=voxel_size,
         n_sv=n_sv,
         periodic=periodic,

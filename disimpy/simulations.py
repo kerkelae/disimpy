@@ -314,7 +314,7 @@ _MAX_FILL_ATTEMPTS = 10**5
 
 
 @cuda.jit()
-def _cuda_fill_mesh(positions, candidates, intra, seed, mesh):
+def _cuda_fill_mesh(positions, candidates, classes, intra, seed, mesh):
     """Sample positions inside or outside the surface in the candidate subvoxels."""
     n_sv, sv_size = mesh[4], mesh[5]
     walker = cuda.grid(1)
@@ -332,11 +332,13 @@ def _cuda_fill_mesh(positions, candidates, intra, seed, mesh):
         point[1] = (y + _uniform(a, b)) * sv_size[1]
         point[2] = (z + _uniform(c, d)) * sv_size[2]
         inside = False
-        for x in range(min(math.floor(point[0] / sv_size[0]), n_sv[0] - 1), n_sv[0]):
-            n_crossings = _cuda_crossings(
-                point, (x * n_sv[1] + y) * n_sv[2] + z, x, mesh
-            )
-            inside ^= n_crossings > 0 and n_crossings % 2 == 1
+        for x in range(sv // (n_sv[1] * n_sv[2]), n_sv[0]):
+            cell = (x * n_sv[1] + y) * n_sv[2] + z
+            # An empty subvoxel gives the parity of the rest of the ray.
+            if classes[cell] != -1:
+                inside ^= classes[cell] == 1
+                break
+            inside ^= _cuda_crossings(point, cell, x, mesh) % 2 == 1
         if inside == intra:
             for i in range(3):
                 positions[walker, i] = point[i]
@@ -354,19 +356,37 @@ def _mesh_args(substrate, stream):
         cuda.to_device(substrate.subvoxel_offsets, stream=stream),
         cuda.to_device(substrate.n_sv, stream=stream),
         cuda.to_device(substrate.voxel_size / substrate.n_sv, stream=stream),
-        len(substrate.faces) - (0 if substrate.periodic else 12),
+        substrate.n_membrane,
     )
 
 
-def _fill_mesh(n_walkers, substrate, intra, seed, cuda_bs=128):
-    """Sample `n_walkers` positions inside or outside the surface of a mesh."""
+def _check_mesh_surface(substrate):
+    """Check that the surface permits inside and outside sampling."""
+    faces = substrate.faces[: substrate.n_membrane]
+    n_vertices = len(substrate.vertices)
+    # If the indices already pair up, merging coincident vertices cannot
+    # change the parity. Pack each undirected edge into one integer.
+    if len(faces) % 2 == 0 and n_vertices**2 <= np.iinfo(np.int64).max:
+        keys = np.empty((3, len(faces)), dtype=np.int64)
+        for start in range(0, len(faces), 2**16):
+            batch = faces[start : start + 2**16]
+            for i in range(3):
+                a, b = batch[:, i - 1], batch[:, i]
+                keys[i, start : start + len(batch)] = np.minimum(
+                    a, b
+                ) * n_vertices + np.maximum(a, b)
+        keys = keys.ravel()
+        keys.sort()
+        if np.array_equal(keys[::2], keys[1::2]):
+            return
+        del keys
+
     # Merge the vertices that differ only by rounding errors
     coords, merged = np.unique(
         np.round(substrate.vertices / substrate.voxel_size, 9),
         axis=0,
         return_inverse=True,
     )
-    faces = substrate.faces[: len(substrate.faces) - (0 if substrate.periodic else 12)]
     edges = merged.ravel()[faces[:, [0, 1, 1, 2, 2, 0]]].reshape(-1, 2)
     edges = np.sort(edges, axis=1)
     edges, counts = np.unique(
@@ -380,8 +400,19 @@ def _fill_mesh(n_walkers, substrate, intra, seed, cuda_bs=128):
             "edges that are not on the voxel faces normal to the y-axis or the "
             "z-axis."
         )
-    stream = cuda.stream()
-    mesh = _mesh_args(substrate, stream)
+
+
+def _fill_mesh(
+    n_walkers, substrate, intra, seed, cuda_bs=128, *, stream=None, mesh=None
+):
+    """Sample `n_walkers` positions inside or outside the surface of a mesh."""
+    if not substrate._surface_checked:
+        _check_mesh_surface(substrate)
+        substrate._surface_checked = True
+    if stream is None:
+        stream = cuda.stream()
+    if mesh is None:
+        mesh = _mesh_args(substrate, stream)
     d_classes = cuda.device_array(int(np.prod(substrate.n_sv)), np.int8, stream=stream)
     d_positions = cuda.device_array((n_walkers, 3), stream=stream)
     n_columns = substrate.n_sv[1] * substrate.n_sv[2]
@@ -393,11 +424,18 @@ def _fill_mesh(n_walkers, substrate, intra, seed, cuda_bs=128):
         # Sample from the subvoxels with membrane triangles and from the
         # subvoxels on the sampled side of the surface
         classes = d_classes.copy_to_host(stream=stream)
+        stream.synchronize()
         candidates = np.flatnonzero(classes != (0 if intra else 1))
         _cuda_fill_mesh[math.ceil(n_walkers / cuda_bs), cuda_bs, stream](
-            d_positions, cuda.to_device(candidates, stream=stream), intra, seed, mesh
+            d_positions,
+            cuda.to_device(candidates, stream=stream),
+            d_classes,
+            intra,
+            seed,
+            mesh,
         )
         positions = d_positions.copy_to_host(stream=stream)
+        stream.synchronize()
     if np.any(np.isnan(positions)):
         raise ValueError(
             f"The sampling found no position for {np.isnan(positions[:, 0]).sum()} "
@@ -625,7 +663,7 @@ def _cuda_step_mesh(r0, step, step_l, seed, walker, t, args):
                         d = _cuda_ray_triangle_intersection_check(
                             triangle, temp_r0, step
                         )
-                        if d > 0 and d < min_d:
+                        if d > 0 and d <= step_l and d < min_d:
                             closest_triangle_index = triangle_indices[i]
                             min_d = d
 
@@ -635,8 +673,10 @@ def _cuda_step_mesh(r0, step, step_l, seed, walker, t, args):
         else:
             _cuda_get_triangle(closest_triangle_index, vertices, faces, triangle)
             _cuda_triangle_normal(triangle, normal)
-            a, b, _, _ = _philox(walker, t, iter_idx, 0, seed)
-            reflect = closest_triangle_index >= n_membrane or p_cross < _uniform(a, b)
+            reflect = p_cross == 0 or closest_triangle_index >= n_membrane
+            if not reflect:
+                a, b, _, _ = _philox(walker, t, iter_idx, 0, seed)
+                reflect = p_cross < _uniform(a, b)
             if not reflect and n_membrane < faces.shape[0]:
                 # A membrane on a boundary of a non-periodic voxel reflects
                 for i in range(3):
@@ -887,11 +927,14 @@ def simulation(
         )
 
     elif substrate.type == "mesh":
+        if isinstance(substrate.init_pos, np.ndarray) and n_walkers != len(
+            substrate.init_pos
+        ):
+            raise ValueError(
+                "`n_walkers` must be equal to the number of initial positions."
+            )
+        mesh = _mesh_args(substrate, stream)
         if isinstance(substrate.init_pos, np.ndarray):
-            if n_walkers != len(substrate.init_pos):
-                raise ValueError(
-                    "`n_walkers` must be equal to the number of initial positions."
-                )
             positions = substrate.init_pos
         else:
             if not quiet:
@@ -899,10 +942,16 @@ def simulation(
             if substrate.init_pos == "uniform":
                 rng = np.random.default_rng(seed)
                 positions = rng.random((n_walkers, 3)) * substrate.voxel_size
-            elif substrate.init_pos == "intra":
-                positions = _fill_mesh(n_walkers, substrate, True, seed, bs)
             else:
-                positions = _fill_mesh(n_walkers, substrate, False, seed, bs)
+                positions = _fill_mesh(
+                    n_walkers,
+                    substrate,
+                    substrate.init_pos == "intra",
+                    seed,
+                    bs,
+                    stream=stream,
+                    mesh=mesh,
+                )
             if not quiet:
                 print("Finished calculating initial positions")
         if not substrate.periodic:
@@ -923,7 +972,7 @@ def simulation(
             )
         kernel = _cuda_kernel_mesh
         args = (
-            _mesh_args(substrate, stream),
+            mesh,
             cuda.to_device(substrate.voxel_size, stream=stream),
             max_iter,
             epsilon,

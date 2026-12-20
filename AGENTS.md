@@ -8,6 +8,7 @@ on NVIDIA GPUs.
 - `disimpy/gradients.py`: gradient arrays, q-vectors, and b-values.
 - `disimpy/substrates.py`: free, sphere, cylinder, ellipsoid, and mesh
   substrates.
+- `disimpy/_mesh.py`: GPU subdivision of a mesh.
 - `disimpy/simulations.py`: the `simulation` function and the CUDA kernels.
 - `disimpy/utils.py`: input checks, rotations, and plots.
 - `disimpy/data/`: meshes for the tutorial.
@@ -24,8 +25,9 @@ Update this file when the layout or the commands change.
 - Install: `pip install -e ".[cu13]" --group dev` (or `cu12`)
 - Test: `python -m pytest`
 - Lint and format: `ruff check .` and `ruff format .`
-- `test_simulations.py` needs a physical NVIDIA GPU. The other tests run on a
-  CPU.
+- `test_simulations.py` and the mesh construction tests need a physical
+  NVIDIA GPU. To run the CPU tests, use
+  `python -m pytest --ignore=tests/test_simulations.py` without a GPU.
 - Benchmark: `python benchmarks/run.py OUTPUT.json`, then
   `python benchmarks/run.py --compare OUTPUT.json benchmarks/results/v0.4.0.json`.
   Select scenarios with `--scenarios NAME ...` and the number of walkers with
@@ -88,7 +90,9 @@ Give each warning a category and `stacklevel=2`.
 
 ## Git and pull requests
 
-- Branch from `main` and open pull requests into `main`.
+- For a release, branch `release/vX.Y.Z` from `main`. Branch each topic from
+  the release branch and open its pull request into that branch. Open one
+  release pull request into `main`.
 - Use lowercase kebab-case branch names that describe the change, for example
   `fix-time-grid`.
 - Put one topic in each pull request. Write commit subjects in the imperative

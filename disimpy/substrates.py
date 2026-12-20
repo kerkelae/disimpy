@@ -1,9 +1,15 @@
 """Create substrate objects. A substrate object stores the simulated
 microstructure."""
 
-import numpy as np
+import math
+import warnings
 
-from . import utils
+import numpy as np
+from cuda.bindings.driver import CUresult
+from numba_cuda_mlir import cuda
+from numba_cuda_mlir.cuda.cudadrv.driver import CudaAPIError
+
+from . import _mesh, utils
 
 
 class _Substrate:
@@ -20,6 +26,8 @@ class _Substrate:
             self.semiaxes = kwargs["semiaxes"]
             self.R = kwargs["R"]
         elif self.type == "mesh":
+            self._surface_checked = False
+            self.n_membrane = kwargs["n_membrane"]
             self.vertices = kwargs["vertices"]
             self.faces = kwargs["faces"]
             self.voxel_size = kwargs["voxel_size"]
@@ -27,13 +35,8 @@ class _Substrate:
             self.init_pos = kwargs["init_pos"]
             self.n_sv = kwargs["n_sv"]
             self.permeability = kwargs["permeability"]
-            if not kwargs["quiet"]:
-                print("Dividing the mesh into subvoxels")
-            self.triangle_indices, self.subvoxel_offsets = _mesh_space_subdivision(
-                self.vertices, self.faces, self.voxel_size, self.n_sv
-            )
-            if not kwargs["quiet"]:
-                print("Finished dividing the mesh into subvoxels")
+            self.triangle_indices = kwargs["triangle_indices"]
+            self.subvoxel_offsets = kwargs["subvoxel_offsets"]
 
 
 def free():
@@ -130,9 +133,9 @@ def mesh(
     permeability=0,
 ):
     """Return a substrate object for diffusion restricted by a triangular mesh.
-    The voxel is the axis-aligned bounding box of the triangles plus
-    `padding`. The function moves the vertices so that the lower corner of the
-    voxel is at the origin.
+    Mesh construction needs an NVIDIA GPU. The voxel is the axis-aligned
+    bounding box of the vertices plus `padding`. The function moves the
+    vertices so that the lower corner of the voxel is at the origin.
 
     Parameters
     ----------
@@ -164,9 +167,9 @@ def mesh(
     n_sv : numpy.ndarray, optional
         Number of subvoxels along each axis with shape (3,). The subvoxels
         make the collision check and the sampling of the initial positions
-        faster. By default, the side of a subvoxel is the square root of the
-        mean area of the triangles, and the voxel contains at most about 2**23
-        subvoxels.
+        faster. By default, the grid depends on the mean triangle area,
+        the number of triangles and the available GPU memory. Give explicit
+        counts to use the same grid across runs.
     quiet : bool, optional
         If True, the function does not print its progress.
     permeability : float, optional
@@ -208,120 +211,69 @@ def mesh(
     if not quiet:
         print("Aligning the corner of the simulated voxel with the origin")
     shift = -np.min(vertices, axis=0) + padding
-    vertices = vertices + shift
+    vertices += shift
     if not quiet:
         print(f"Moved the vertices by {shift}")
     voxel_size = np.max(vertices, axis=0) + padding
     if np.any(voxel_size <= 0):
         raise ValueError("The voxel must have a positive size along each axis.")
+    if not cuda.is_available():
+        raise RuntimeError("Mesh subdivision needs an NVIDIA GPU.")
+    free_bytes, total_bytes = cuda.current_context().get_memory_info()
     if n_sv is None:
-        edges = vertices[faces[:, 1:]] - vertices[faces[:, :1]]
-        area = np.linalg.norm(np.cross(edges[:, 0], edges[:, 1]), axis=1).sum() / 2
-        side = max(np.sqrt(area / len(faces)), np.cbrt(np.prod(voxel_size) / 2**23))
-        n_sv = np.maximum(1, np.ceil(voxel_size / side)).astype(np.int64)
+        n_sv = _grid_size(vertices, faces, voxel_size, free_bytes)
+    n_membrane = len(faces)
     if not periodic:  # Add the voxel boundaries to the triangles
         voxel_vertices, voxel_faces = _aabb_to_mesh(np.zeros(3), voxel_size)
         faces = np.vstack((faces, voxel_faces + len(vertices)))
         vertices = np.vstack((vertices, voxel_vertices))
-    substrate = _Substrate(
+    if not quiet:
+        print(f"Dividing the mesh into {n_sv} subvoxels")
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", "Grid size", module="numba_cuda_mlir")
+        try:
+            triangle_indices, subvoxel_offsets = _mesh.subdivide(
+                vertices, faces, voxel_size, n_sv, n_membrane, total_bytes
+            )
+        except CudaAPIError as error:
+            if error.code != CUresult.CUDA_ERROR_OUT_OF_MEMORY:
+                raise
+            raise MemoryError(
+                "The mesh does not fit in GPU memory. Use a coarser grid."
+            ) from error
+    return _Substrate(
         "mesh",
         vertices=vertices,
         faces=faces,
+        n_membrane=n_membrane,
         voxel_size=voxel_size,
         n_sv=n_sv,
         periodic=periodic,
         init_pos=init_pos,
-        quiet=quiet,
+        triangle_indices=triangle_indices,
+        subvoxel_offsets=subvoxel_offsets,
         permeability=permeability,
     )
-    return substrate
 
 
-def _triangle_box_overlap(triangles, boxes):
-    """Return a mask of the triangles that overlap the boxes (Akenine-Möller)."""
-
-    # Move the boxes and the triangles so that the centres of the boxes are at
-    # the origin
-    c = (boxes[:, 0] + boxes[:, 1]) / 2
-    h = np.abs(boxes[:, 1] - boxes[:, 0]) / 2
-    v = triangles - c[:, np.newaxis]
-
-    # Test the bounding boxes of the triangles against the boxes
-    separated = np.any(v.min(axis=1) > h, axis=1) | np.any(v.max(axis=1) < -h, axis=1)
-
-    # Test the planes of the triangles against the boxes
-    f = v[:, [1, 2, 0]] - v
-    normal = np.cross(f[:, 0], f[:, 1])
-    signs = np.array(
-        [
-            [1, 1, 1],
-            [-1, -1, -1],
-            [-1, 1, 1],
-            [1, -1, -1],
-            [1, -1, 1],
-            [-1, 1, -1],
-            [1, 1, -1],
-            [-1, -1, 1],
-        ]
-    )
-    dp = np.sum(
-        normal[:, np.newaxis] * (v[:, np.newaxis, 0] - signs * h[:, np.newaxis]),
-        axis=2,
-    )
-    behind = dp > 0
-    separated |= np.all(dp != 0, axis=1) & (
-        np.all(behind, axis=1) | ~np.any(behind, axis=1)
-    )
-
-    # Test the cross products of the box edges and the triangle edges
-    for i in range(3):
-        for j in range(3):
-            a = np.cross(np.eye(3)[i], f[:, j])
-            r = np.sum(h * np.abs(a), axis=1)
-            p = np.sum(a[:, np.newaxis] * v, axis=2)
-            separated |= (p.min(axis=1) > r) | (p.max(axis=1) < -r)
-    return ~separated
-
-
-def _mesh_space_subdivision(vertices, faces, voxel_size, n_sv):
-    """Return the triangles of each subvoxel and their offsets in that array."""
-    sv_size = voxel_size / n_sv
-    sv_triangles = []
-    sv_indices = []
+def _grid_size(vertices, faces, voxel_size, free_bytes):
+    """Choose nearly cubic subvoxels and leave space for sampling and walking."""
+    area = 0.0
     for start in range(0, len(faces), 2**16):
         triangles = vertices[faces[start : start + 2**16]]
+        edges = triangles[:, 1:] - triangles[:, :1]
+        area += np.linalg.norm(np.cross(edges[:, 0], edges[:, 1]), axis=1).sum() / 2
 
-        # Find the subvoxels that the bounding box of each triangle overlaps. The
-        # tolerance includes the neighbouring subvoxels of a triangle on a face,
-        # because the kernels can round a position on it into either subvoxel.
-        lls = np.floor(triangles.min(axis=1) / sv_size - 1e-6).astype(np.int64)
-        uls = np.floor(triangles.max(axis=1) / sv_size + 1e-6).astype(np.int64)
-        lls = np.clip(lls, 0, n_sv - 1)
-        uls = np.clip(uls + 1, 1, n_sv)
-
-        # Test each triangle against each subvoxel in its bounding box
-        n = uls - lls
-        counts = np.prod(n, axis=1)
-        triangle = np.repeat(np.arange(len(triangles)), counts)
-        k = np.arange(np.sum(counts)) - np.repeat(np.cumsum(counts) - counts, counts)
-        n = n[triangle]
-        sv = lls[triangle] + np.stack(
-            (k // (n[:, 1] * n[:, 2]), k // n[:, 2] % n[:, 1], k % n[:, 2]), axis=1
-        )
-        # Enlarge the boxes so that rounding errors do not separate a triangle
-        # that touches a face
-        boxes = np.stack((sv - 1e-6, sv + 1 + 1e-6), axis=1) * sv_size
-        overlap = _triangle_box_overlap(triangles[triangle], boxes)
-        sv_triangles.append(start + triangle[overlap])
-        sv_indices.append(np.ravel_multi_index(sv[overlap].T, n_sv))
-
-    # Sort the triangles by subvoxel
-    sv_triangles = np.concatenate(sv_triangles)
-    sv_indices = np.concatenate(sv_indices)
-    triangle_indices = sv_triangles[np.argsort(sv_indices, kind="stable")]
-    counts = np.bincount(sv_indices, minlength=np.prod(n_sv))
-    subvoxel_offsets = np.concatenate(([0], np.cumsum(counts)))
-    return triangle_indices.astype(np.int64), subvoxel_offsets.astype(np.int64)
+    # Reserve one index per triangle. Use at most a quarter of the remaining
+    # memory for offsets. A sparse mesh gains little from a very fine grid.
+    remaining = int(free_bytes) - vertices.nbytes - faces.nbytes - 8 * len(faces)
+    limit = min(max(2**23, 8 * len(faces)), max(1, remaining // 32))
+    side = max(np.sqrt(area / len(faces)), np.cbrt(np.prod(voxel_size) / limit))
+    counts = np.maximum(1, np.ceil(voxel_size / side)).astype(np.int64)
+    # Rounding up can exceed the budget for a thin voxel.
+    while math.prod(map(int, counts)) > 1.05 * limit:
+        counts = (counts + 1) // 2
+    return counts
 
 
 def _aabb_to_mesh(a, b):

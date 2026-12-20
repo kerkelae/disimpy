@@ -2,6 +2,44 @@
 Release notes
 *************
 
+0.5.0
+#####
+
+Mesh preparation
+****************
+
+- ``substrates.mesh`` now needs an NVIDIA GPU. It divides the mesh into
+  subvoxels on the GPU and keeps the prepared arrays on the host for reuse.
+- Triangle indices within a subvoxel can appear in any order. For collisions
+  at the same distance, walkers use the lowest triangle index in the first
+  subvoxel with a hit at that distance.
+- The default grid takes the number of triangles and free GPU memory into
+  account. Large meshes can use finer grids. If the grid changes, a given
+  seed can produce different initial positions for ``'intra'`` and
+  ``'extra'``. Set ``n_sv`` to reuse a specific grid.
+- The first simulation that samples inside or outside the mesh checks the
+  surface. Later simulations on the same substrate reuse that check.
+  Build a new substrate if the geometry changes. See :doc:`reference`.
+
+Simulation
+**********
+
+- Sampling and walking share one copy of the mesh on the GPU. Sampling
+  stops a ray when it reaches a subvoxel with a known classification.
+- The simulation calculates only the requested signals and reuses the
+  phase array when possible. It copies trajectories directly into the
+  output file in chunks.
+
+Performance
+***********
+
+On an NVIDIA RTX 5070 Laptop GPU, preparation of the neuron mesh took
+20.9 ms (377 ms in 0.4.0). Preparation of the lattice with 81,920 triangles
+took 18.1 ms (1,182 ms in 0.4.0). These are the medians of three runs after
+kernel compilation. The first mesh also incurs the cost of compilation.
+The grids, triangles in each subvoxel and subvoxel offsets matched exactly.
+The mean signals matched 0.4.0 in all 13 benchmark scenarios.
+
 0.4.0
 #####
 

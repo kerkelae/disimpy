@@ -80,8 +80,8 @@ anything by running all tests:
 
    python -m pytest
 
-The simulation tests need an NVIDIA GPU. CI does not run the simulation
-tests, so run them before you open a pull request.
+Mesh construction and simulation need an NVIDIA GPU. CI runs the CPU tests.
+Run the full suite on a GPU before you open a pull request.
 
 Documentation
 #############

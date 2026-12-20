@@ -77,4 +77,6 @@ confirm that the simulator works, clone the repository and run the tests:
    pip install -e ".[cu13]" --group test
    python -m pytest
 
-The simulation tests need an NVIDIA GPU.
+Mesh construction and simulation need an NVIDIA GPU. Without a GPU, run
+``python -m pytest --ignore=tests/test_simulations.py``. The mesh construction
+tests skip automatically.

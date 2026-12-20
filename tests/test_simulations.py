@@ -473,6 +473,21 @@ def test__fill_mesh():
                 npt.assert_almost_equal(np.mean(points, axis=0), np.zeros(3))
 
 
+def test_mesh_reuse():
+    import pickle
+
+    with np.load(DATA / "sphere_mesh.npz") as sphere:
+        substrate = substrates.mesh(
+            sphere["vertices"], sphere["faces"], False, init_pos="intra", quiet=True
+        )
+    positions = simulations._fill_mesh(1000, substrate, True, SEED)
+    restored = pickle.loads(pickle.dumps(substrate))
+    npt.assert_equal(restored._surface_checked, True)
+    npt.assert_array_equal(
+        simulations._fill_mesh(1000, restored, True, SEED), positions
+    )
+
+
 def test__fill_mesh_surface():
     sphere = np.load(DATA / "sphere_mesh.npz")
     cylinders = np.load(DATA / "cylinder_mesh_open.npz")
@@ -627,6 +642,38 @@ def test_time_grid():
         npt.assert_allclose(signals[m] / n_walkers, desired, atol=0.015)
 
 
+def test_mesh_collision_ties():
+    @cuda.jit()
+    def test_kernel(position, step, length, args):
+        simulations._cuda_step_mesh(position, step, length, 0, 0, 0, args)
+
+    # The step ends on the common edge of triangles 1 and 2. Triangle 0
+    # in the next periodic copy also meets this edge. Only 1 is normal to x.
+    length = 2.0**-16
+    vertices = length * np.array(
+        [
+            [0, 0.5, 0],
+            [0, 0.5, 1],
+            [0.25, 1, 0.5],
+            [1, 0.5, 0],
+            [1, 0.5, 1],
+            [1, 0, 0.5],
+            [0.75, 1, 0.5],
+        ]
+    )
+    faces = np.array([[0, 1, 2], [3, 4, 5], [3, 4, 6]])
+    mesh = substrates.mesh(vertices, faces, True, n_sv=[2, 1, 1], quiet=True)
+    stream = cuda.stream()
+    for order in ([0, 1, 2], [0, 2, 1]):
+        mesh.triangle_indices[:] = order
+        args = (simulations._mesh_args(mesh, stream), mesh.voxel_size, 1, 1e-13, 0.0)
+        position = length * np.array([0.75, 0.5, 0.5])
+        step = np.array([1.0, 0.0, 0.0])
+        test_kernel[1, 1, stream](position, step, length / 4, args)
+        stream.synchronize()
+        npt.assert_array_equal(step, [-1.0, 0.0, 0.0])
+
+
 def test_membrane_permeability():
     # Exchange between the two compartments of a periodic voxel that two
     # parallel membranes divide into halves. The fraction of the walkers in
@@ -720,13 +767,14 @@ def test_mesh_walkers_on_voxel_boundaries():
         simulations.simulation(n, 2e-9, gradient, dt, substrate, quiet=True, seed=SEED)
 
 
-def test_iteration_limit():
+@pytest.mark.parametrize("n_walkers", [10_000, 2**15 + 17])
+def test_iteration_limit(n_walkers):
     # The walkers that exceed `max_iter` have NaN signals and are not in the sum
     gradient = np.zeros((2, 3, 3))
     gradient[0, 1, 0] = 0.1
     gradient[1, 1, 1] = 0.3
     args = dict(
-        n_walkers=int(1e4),
+        n_walkers=n_walkers,
         diffusivity=2e-9,
         gradient=gradient,
         dt=8e-4,
@@ -913,6 +961,8 @@ def test_free_diffusion(tmp_path):
     trajectories = np.load(traj_file)
     npt.assert_equal(trajectories.shape, (n_t, n_s, 3))
     npt.assert_equal(np.prod(trajectories[0, :, :] == 0), 1)
+    lengths = np.linalg.norm(np.diff(trajectories[:, :8], axis=0), axis=2)
+    npt.assert_allclose(lengths, np.sqrt(6 * diffusivity * dt), rtol=1e-12)
     npt.assert_almost_equal(np.mean(trajectories[-1], axis=0), 0, 6)
 
 

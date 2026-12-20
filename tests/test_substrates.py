@@ -4,13 +4,16 @@ from pathlib import Path
 
 import numpy as np
 import numpy.testing as npt
+import pytest
+from numba_cuda_mlir import cuda
 
-from disimpy import substrates
+from disimpy import _mesh, substrates
 
 DATA = Path(__file__).parent / "data"
 
 
 SEED = 123
+needs_gpu = pytest.mark.skipif(not cuda.is_available(), reason="Needs an NVIDIA GPU")
 
 
 def test_free():
@@ -82,7 +85,7 @@ def test_ellipsoid():
     npt.assert_equal(substrate.semiaxes, np.array([5e-6, 1e-6, 10e-6]))
 
 
-def test_mesh():
+def test_mesh_validation():
     example_mesh = np.load(DATA / "sphere_mesh.npz")
     faces = example_mesh["faces"]
     vertices = example_mesh["vertices"]
@@ -119,6 +122,21 @@ def test_mesh():
                 dict(vertices=vertices, faces=faces, periodic=True, quiet=True) | kwargs
             ),
         )
+
+
+def test_mesh_needs_gpu(monkeypatch):
+    monkeypatch.setattr(cuda, "is_available", lambda: False)
+    with (
+        np.load(DATA / "sphere_mesh.npz") as mesh,
+        pytest.raises(RuntimeError, match="GPU"),
+    ):
+        substrates.mesh(mesh["vertices"], mesh["faces"], True, quiet=True)
+
+
+@needs_gpu
+def test_mesh():
+    with np.load(DATA / "sphere_mesh.npz") as mesh:
+        vertices, faces = mesh["vertices"], mesh["faces"]
     for kwargs in [
         dict(),
         dict(vertices=vertices.astype(np.float32), faces=faces.astype(np.int32)),
@@ -138,7 +156,13 @@ def test_mesh():
     npt.assert_equal(substrate.init_pos, 0)
 
 
-def test__triangle_box_overlap():
+@needs_gpu
+def test_triangle_box_overlap():
+    @cuda.jit
+    def check(triangles, size, hits):
+        i = cuda.grid(1)
+        hits[i] = _mesh._overlap(triangles[i], 0, 0, 0, size[i])
+
     triangles = np.array(
         [
             [[0.5, 0.7, 0.3], [0.9, 0.5, 0.2], [0.6, 0.9, 0.8]],
@@ -162,20 +186,22 @@ def test__triangle_box_overlap():
             [[0, 0, 0], [1, 1, 1]],
         ]
     )
-    npt.assert_equal(
-        substrates._triangle_box_overlap(triangles, boxes), [False, False, True, False]
+    hits = np.empty(len(boxes), dtype=bool)
+    check[1, len(boxes)](
+        triangles - boxes.min(axis=1, keepdims=True), np.ptp(boxes, axis=1), hits
     )
+    npt.assert_equal(hits, [False, False, True, False])
 
 
-def test__mesh_space_subdivision():
+@needs_gpu
+def test_mesh_space_subdivision():
     example_mesh = np.load(DATA / "sphere_mesh.npz")
     faces = example_mesh["faces"]
     vertices = example_mesh["vertices"]
     voxel_size = np.max(vertices, axis=0)
     n_sv = np.array([2, 5, 10])
-    triangle_indices, subvoxel_offsets = substrates._mesh_space_subdivision(
-        vertices, faces, voxel_size, n_sv
-    )
+    mesh = substrates.mesh(vertices, faces, True, n_sv=n_sv, quiet=True)
+    triangle_indices, subvoxel_offsets = mesh.triangle_indices, mesh.subvoxel_offsets
     npt.assert_equal(subvoxel_offsets.shape, (np.prod(n_sv) + 1,))
     npt.assert_equal(subvoxel_offsets[[0, -1]], [0, len(triangle_indices)])
     pairs = set(
@@ -196,6 +222,42 @@ def test__mesh_space_subdivision():
     npt.assert_equal(set(zip(sv, triangles)) <= pairs, True)
 
 
+@needs_gpu
+@pytest.mark.parametrize("periodic", [False, True])
+def test_subdivision_on_subvoxel_face(periodic):
+    # The middle triangle lies on a subvoxel face. Include it on both sides.
+    vertices = np.array([[0.0, 0, 0], [0.0, 1, 0], [0.0, 0, 1]])
+    vertices = np.vstack([vertices + [x, 0, 0] for x in (0, 1, 2)])
+    faces = np.tile(np.arange(9).reshape(3, 3), (101, 1))
+    mesh = substrates.mesh(vertices, faces, periodic, n_sv=[2, 1, 1], quiet=True)
+    for i in range(2):
+        lo, hi = mesh.subvoxel_offsets[i : i + 2]
+        indices = np.sort(mesh.triangle_indices[lo:hi])
+        npt.assert_array_equal(
+            indices[indices < len(faces)],
+            np.flatnonzero(np.arange(len(faces)) % 3 != 2 * (1 - i)),
+        )
+        npt.assert_equal(np.all(np.diff(indices) > 0), True)
+
+
+@needs_gpu
+def test_subdivision_offsets():
+    # Exercise the scan across several levels, including a partial last block.
+    n = 2**14 + 7
+    vertices, faces = substrates._aabb_to_mesh(np.zeros(3), np.ones(3))
+    mesh = substrates.mesh(vertices, faces, True, n_sv=[1, 1, n], quiet=True)
+    counts = np.full(n, 8)
+    counts[[0, -1]] += 2
+    npt.assert_array_equal(mesh.subvoxel_offsets, np.r_[0, counts.cumsum()])
+    with pytest.raises(MemoryError, match="coarser"):
+        substrates.mesh(vertices, faces, True, n_sv=[2**32, 2**32, 1], quiet=True)
+    # Counts fit but triangle assignments do not.
+    with pytest.raises(MemoryError, match="coarser"):
+        _mesh.subdivide(
+            vertices, faces, np.ones(3), np.array([1, 1, n]), len(faces), 10 * n
+        )
+
+
 def test_mesh_n_sv():
     example_mesh = np.load(DATA / "sphere_mesh.npz")
     faces = example_mesh["faces"]
@@ -206,15 +268,17 @@ def test_mesh_n_sv():
         axis=1,
     )
     side = np.sqrt(np.mean(area) / 2)
-    substrate = substrates.mesh(vertices, faces, False, quiet=True)
-    voxel_size = np.max(vertices, axis=0) - np.min(vertices, axis=0)
-    npt.assert_equal(substrate.n_sv, np.ceil(voxel_size / side))
+    voxel_size = np.ptp(vertices, axis=0)
+    counts = substrates._grid_size(vertices, faces, voxel_size, 2**30)
+    npt.assert_equal(counts, np.ceil(voxel_size / side))
 
-    # The number of subvoxels has an upper limit
-    substrate = substrates.mesh(
-        vertices * 1e-3, faces, True, padding=np.ones(3) * 1e-6, quiet=True
-    )
-    npt.assert_array_less(np.prod(substrate.n_sv), 1.05 * 2**23)
+    # Lower the grid limit when little GPU memory is free.
+    for box in [voxel_size, voxel_size * [1, 1, 1e-8]]:
+        small = substrates._grid_size(vertices * 1e-6, faces, box, 2**20)
+        large = substrates._grid_size(vertices * 1e-6, faces, box, 2**30)
+        npt.assert_array_less(np.prod(small), np.prod(large))
+        npt.assert_array_less(np.prod(small), 1.05 * 2**20 / 32)
+        npt.assert_array_less(np.prod(large), 1.05 * 2**23)
 
 
 def test__aabb_to_mesh():

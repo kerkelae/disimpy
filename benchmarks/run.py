@@ -398,7 +398,7 @@ if __name__ == "__main__":
         selected = {name: selected[name] for name in args.scenarios}
     results = dict(environment=environment(), scenarios={})
     if any(name.startswith("mesh_") for name in selected):
-        sphere_lattice(1, n_subdivisions=0)  # Compile the subdivision kernels
+        sphere_lattice(1, n_subdivisions=1)  # Include the scan across GPU blocks
     for name, scenario in selected.items():
         results["scenarios"][name] = run(name, scenario, args.n_walkers)
         with open(args.output, "w") as f:

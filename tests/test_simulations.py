@@ -735,13 +735,14 @@ def test_mesh_walkers_on_voxel_boundaries():
         simulations.simulation(n, 2e-9, gradient, dt, substrate, quiet=True, seed=SEED)
 
 
-def test_iteration_limit():
+@pytest.mark.parametrize("n_walkers", [10_000, 2**15 + 17])
+def test_iteration_limit(n_walkers):
     # The walkers that exceed `max_iter` have NaN signals and are not in the sum
     gradient = np.zeros((2, 3, 3))
     gradient[0, 1, 0] = 0.1
     gradient[1, 1, 1] = 0.3
     args = dict(
-        n_walkers=int(1e4),
+        n_walkers=n_walkers,
         diffusivity=2e-9,
         gradient=gradient,
         dt=8e-4,
@@ -928,6 +929,8 @@ def test_free_diffusion(tmp_path):
     trajectories = np.load(traj_file)
     npt.assert_equal(trajectories.shape, (n_t, n_s, 3))
     npt.assert_equal(np.prod(trajectories[0, :, :] == 0), 1)
+    lengths = np.linalg.norm(np.diff(trajectories[:, :8], axis=0), axis=2)
+    npt.assert_allclose(lengths, np.sqrt(6 * diffusivity * dt), rtol=1e-12)
     npt.assert_almost_equal(np.mean(trajectories[-1], axis=0), 0, 6)
 
 

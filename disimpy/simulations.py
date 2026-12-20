@@ -254,7 +254,9 @@ def _fill_ellipsoid(n_walkers, semiaxes, R, seed, cuda_bs=128):
             cuda.to_device(np.asarray(R, dtype=np.float64), stream=stream),
             seed,
         )
-    return d_positions.copy_to_host(stream=stream)
+    positions = d_positions.copy_to_host(stream=stream)
+    stream.synchronize()
+    return positions
 
 
 @cuda.jit(device=True)
@@ -696,19 +698,20 @@ def _cuda_step_mesh(r0, step, step_l, seed, walker, t, args):
 
 
 @cuda.jit()
-def _cuda_signals(phases, iter_exc, partial_sums):
-    """Replace the phases with the signals and add them to `partial_sums`."""
+def _cuda_signals(phases, iter_exc, signals, all_signals):
+    """Write either individual walker signals or their partial sums."""
     thread_id = cuda.grid(1)
-    if thread_id >= partial_sums.shape[1]:
+    if thread_id >= signals.shape[1]:
         return
     for m in range(phases.shape[0]):
-        partial_sum = 0.0
-        for i in range(thread_id, phases.shape[1], partial_sums.shape[1]):
+        total = 0.0
+        for i in range(thread_id, phases.shape[1], signals.shape[1]):
             signal = math.nan if iter_exc[i] else math.cos(phases[m, i])
-            phases[m, i] = signal
-            if not math.isnan(signal):
-                partial_sum += signal
-        partial_sums[m, thread_id] = partial_sum
+            if all_signals:
+                total = signal
+            elif not math.isnan(signal):
+                total += signal
+        signals[m, thread_id] = total
 
 
 _cuda_kernel_free = _kernel(_cuda_step_free)
@@ -1028,29 +1031,30 @@ def simulation(
             duration = time.perf_counter() - start
             n_steps = max(1, min(2 * n_steps, int(n_steps * 0.1 / duration)))
             if traj:
-                trajectories[t0:t1] = d_trajectories[: t1 - t0].copy_to_host(
-                    stream=stream
+                d_trajectories[: t1 - t0].copy_to_host(
+                    trajectories[t0:t1], stream=stream
                 )
             if not quiet:
                 sys.stdout.write(f"\r{np.round((t1 / gradient.shape[1]) * 100, 1)}%")
                 sys.stdout.flush()
             t0 = t1
 
-        # Each thread sums the signals of every `n_threads`-th walker
-        n_threads = min(n_walkers, 2**15)
-        d_partial_sums = cuda.device_array(
-            (gradient.shape[0], n_threads), stream=stream
-        )
+        # Reuse the phases when each thread handles one walker.
+        n_threads = n_walkers if all_signals else min(n_walkers, 2**15)
+        d_signals = d_phases
+        if n_threads < n_walkers:
+            d_signals = cuda.device_array((gradient.shape[0], n_threads), stream=stream)
         _cuda_signals[math.ceil(n_threads / bs), bs, stream](
-            d_phases, d_iter_exc, d_partial_sums
+            d_phases, d_iter_exc, d_signals, all_signals
         )
-        stream.synchronize()
 
+    iter_exc = d_iter_exc.copy_to_host(stream=stream)
+    signals = d_signals.copy_to_host(stream=stream)
+    if final_pos:
+        positions = d_positions.copy_to_host(stream=stream)
+    stream.synchronize()
     if traj:
         trajectories.flush()
-
-    # Check if the collision limit was exceeded
-    iter_exc = d_iter_exc.copy_to_host(stream=stream)
     if np.any(iter_exc):
         warnings.warn(
             "Maximum number of collisions in one time step was exceeded "
@@ -1059,15 +1063,11 @@ def simulation(
             stacklevel=2,
         )
 
-    if all_signals:
-        signals = d_phases.copy_to_host(stream=stream)
-    else:
-        signals = d_partial_sums.copy_to_host(stream=stream).sum(axis=1)
+    if not all_signals:
+        signals = signals.sum(axis=1)
     if not quiet:
         sys.stdout.write("\rSimulation finished\n")
         sys.stdout.flush()
     if final_pos:
-        positions = d_positions.copy_to_host(stream=stream)
         return signals, positions
-    else:
-        return signals
+    return signals

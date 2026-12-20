@@ -152,32 +152,8 @@ def _scan(values):
         _add_totals[n_blocks, _BLOCK](values, totals)
 
 
-@cuda.jit
-def _sort(indices, offsets):
-    """Restore triangle order in each subvoxel with Shellsort."""
-    i = cuda.grid(1)
-    if i + 1 >= offsets.size:
-        return
-    start = offsets[i]
-    end = offsets[i + 1]
-    if end - start < 2:
-        return
-    gap = 1
-    while gap < (end - start) // 3:
-        gap = 3 * gap + 1
-    while gap > 0:
-        for j in range(start + gap, end):
-            value = indices[j]
-            k = j
-            while k >= start + gap and indices[k - gap] > value:
-                indices[k] = indices[k - gap]
-                k -= gap
-            indices[k] = value
-        gap //= 3
-
-
 def subdivide(vertices, faces, voxel_size, n_sv, n_membrane, max_bytes):
-    """Return the ordered triangle indices and the start of each subvoxel."""
+    """Return the triangle indices and the start of each subvoxel."""
     n = math.prod(map(int, n_sv))
 
     def check_size(count):
@@ -211,5 +187,4 @@ def subdivide(vertices, faces, voxel_size, n_sv, n_membrane, max_bytes):
     indices = cuda.device_array(count, np.int64)
     # Filling backwards turns the end offsets into start offsets in place.
     _assign[blocks, _BLOCK](*args, indices, n_membrane, lanes)
-    _sort[math.ceil(n / _BLOCK), _BLOCK](indices, offsets)
     return indices.copy_to_host(), offsets.copy_to_host()

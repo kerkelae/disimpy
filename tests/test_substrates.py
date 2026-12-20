@@ -224,7 +224,7 @@ def test_mesh_space_subdivision():
 
 @needs_gpu
 @pytest.mark.parametrize("periodic", [False, True])
-def test_subdivision_order(periodic):
+def test_subdivision_on_subvoxel_face(periodic):
     # The middle triangle lies on a subvoxel face. Include it on both sides.
     vertices = np.array([[0.0, 0, 0], [0.0, 1, 0], [0.0, 0, 1]])
     vertices = np.vstack([vertices + [x, 0, 0] for x in (0, 1, 2)])
@@ -232,7 +232,7 @@ def test_subdivision_order(periodic):
     mesh = substrates.mesh(vertices, faces, periodic, n_sv=[2, 1, 1], quiet=True)
     for i in range(2):
         lo, hi = mesh.subvoxel_offsets[i : i + 2]
-        indices = mesh.triangle_indices[lo:hi]
+        indices = np.sort(mesh.triangle_indices[lo:hi])
         npt.assert_array_equal(
             indices[indices < len(faces)],
             np.flatnonzero(np.arange(len(faces)) % 3 != 2 * (1 - i)),

@@ -642,6 +642,38 @@ def test_time_grid():
         npt.assert_allclose(signals[m] / n_walkers, desired, atol=0.015)
 
 
+def test_mesh_collision_ties():
+    @cuda.jit()
+    def test_kernel(position, step, length, args):
+        simulations._cuda_step_mesh(position, step, length, 0, 0, 0, args)
+
+    # The step ends on the common edge of triangles 1 and 2. Triangle 0
+    # in the next periodic copy also meets this edge. Only 1 is normal to x.
+    length = 2.0**-16
+    vertices = length * np.array(
+        [
+            [0, 0.5, 0],
+            [0, 0.5, 1],
+            [0.25, 1, 0.5],
+            [1, 0.5, 0],
+            [1, 0.5, 1],
+            [1, 0, 0.5],
+            [0.75, 1, 0.5],
+        ]
+    )
+    faces = np.array([[0, 1, 2], [3, 4, 5], [3, 4, 6]])
+    mesh = substrates.mesh(vertices, faces, True, n_sv=[2, 1, 1], quiet=True)
+    stream = cuda.stream()
+    for order in ([0, 1, 2], [0, 2, 1]):
+        mesh.triangle_indices[:] = order
+        args = (simulations._mesh_args(mesh, stream), mesh.voxel_size, 1, 1e-13, 0.0)
+        position = length * np.array([0.75, 0.5, 0.5])
+        step = np.array([1.0, 0.0, 0.0])
+        test_kernel[1, 1, stream](position, step, length / 4, args)
+        stream.synchronize()
+        npt.assert_array_equal(step, [-1.0, 0.0, 0.0])
+
+
 def test_membrane_permeability():
     # Exchange between the two compartments of a periodic voxel that two
     # parallel membranes divide into halves. The fraction of the walkers in

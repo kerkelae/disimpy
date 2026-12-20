@@ -61,13 +61,16 @@ the simulation, but the number of walkers and measurements is unknown at
 this stage. Each walker needs 8 bytes per measurement for the phases.
 
 The grid affects the initial positions sampled inside or outside the mesh.
-To repeat a seeded simulation on another GPU, pass the original
-``substrate.n_sv`` to ``substrates.mesh``. For a custom grid, choose counts proportional to
-the voxel dimensions to keep the subvoxels roughly cubic. Compare the
-default with a coarser and a finer grid at the same time step and walker
-count. Finer grids can reduce the number of triangles per subvoxel but
-increase the number of subvoxels a step crosses. Doubling all three
-counts multiplies the number of subvoxels by eight.
+The grid can vary between runs on the same GPU if the free memory changes.
+To repeat a seeded simulation, pass the original ``substrate.n_sv`` to
+``substrates.mesh``.
+
+For a custom grid, choose counts proportional to the voxel dimensions to
+keep the subvoxels roughly cubic. Compare the default with a coarser and
+a finer grid at the same time step and walker count. Finer grids can
+reduce the number of triangles per subvoxel but increase the number of
+subvoxels a step crosses. Doubling all three counts multiplies the number
+of subvoxels by eight.
 
 disimpy.utils
 #############

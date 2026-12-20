@@ -340,7 +340,8 @@ def _cuda_fill_mesh(positions, candidates, classes, intra, seed, mesh):
             if classes[cell] != -1:
                 inside ^= classes[cell] == 1
                 break
-            inside ^= _cuda_crossings(point, cell, x, mesh) % 2 == 1
+            n_crossings = _cuda_crossings(point, cell, x, mesh)
+            inside ^= n_crossings > 0 and n_crossings % 2 == 1
         if inside == intra:
             for i in range(3):
                 positions[walker, i] = point[i]
@@ -657,17 +658,20 @@ def _cuda_step_mesh(r0, step, step_l, seed, walker, t, args):
                     for i in range(3):  # Move walker to the simulated voxel
                         temp_r0[i] = r0[i] - shifts[i]
 
-                    # Loop over the triangles in this subvoxel
+                    # At equal distances, keep the first subvoxel and the
+                    # lowest triangle index in that subvoxel.
+                    previous_min = min_d
                     for i in range(subvoxel_offsets[sv], subvoxel_offsets[sv + 1]):
-                        _cuda_get_triangle(
-                            triangle_indices[i], vertices, faces, triangle
-                        )
+                        index = triangle_indices[i]
+                        _cuda_get_triangle(index, vertices, faces, triangle)
                         d = _cuda_ray_triangle_intersection_check(
                             triangle, temp_r0, step
                         )
                         if d > 0 and d <= step_l and d < min_d:
-                            closest_triangle_index = triangle_indices[i]
+                            closest_triangle_index = index
                             min_d = d
+                        elif d == min_d and d < previous_min:
+                            closest_triangle_index = min(closest_triangle_index, index)
 
         # Check if step intersects with the closest triangle
         if min_d > step_l:

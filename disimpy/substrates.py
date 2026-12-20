@@ -169,7 +169,7 @@ def mesh(
         make the collision check and the sampling of the initial positions
         faster. By default, the grid depends on the mean triangle area,
         the number of triangles and the available GPU memory. Give explicit
-        counts to use the same grid on different machines.
+        counts to use the same grid across runs.
     quiet : bool, optional
         If True, the function does not print its progress.
     permeability : float, optional
